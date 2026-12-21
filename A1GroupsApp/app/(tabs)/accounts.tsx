@@ -1,3 +1,4 @@
+import { localDate as todayStr, monthNames } from '../../lib/calendar';
 import Modal from '../../lib/TabModal';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -15,46 +16,56 @@ import { documentDirectory, getInfoAsync, readAsStringAsync, writeAsStringAsync 
 
 const SHEET_MAX_H = Dimensions.get('window').height * 0.88;
 
-function todayStr() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-}
-const TODAY = todayStr();
-
-function last6Months(): { ym: string; label: string }[] {
-  const ML = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const now = new Date();
-  return Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
-    return { ym: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`, label: ML[d.getMonth()] };
-  });
-}
-
-function last12Months(): { ym: string; label: string }[] {
-  const ML = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const now = new Date();
-  return Array.from({ length: 12 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (11 - i), 1);
-    return { ym: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`, label: `${ML[d.getMonth()]} ${d.getFullYear()}` };
-  });
-}
-
-function monthPickerList(): { ym: string; label: string; ref: string }[] {
-  const ML = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const now = new Date();
-  return Array.from({ length: 24 }, (_, i) => {
-    const d  = new Date(now.getFullYear(), now.getMonth() - (23 - i), 1);
-    const ym = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
-    return { ym, label: `${ML[d.getMonth()]} '${String(d.getFullYear()).slice(2)}`, ref: `${ym}-01` };
-  });
+function YearPicker({ year, onChange, isDark }: {
+  year: number; onChange: (year: number) => void; isDark: boolean;
+}) {
+  const t = isDark ? dark : light;
+  const current = new Date().getFullYear();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
+      {[year - 1, year, year + 1].map(value => (
+        <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: year === value }}
+          disabled={value === year || value < 1000 || value > 9999}
+          onPress={() => onChange(value)}
+          style={{ minHeight: 42, flexGrow: 1, minWidth: 70, alignItems: 'center', justifyContent: 'center',
+            borderRadius: 10, backgroundColor: value === year ? '#08756F' : t.bg }}>
+          <Text style={{ fontFamily: 'ManropeBold', color: value === year ? '#fff' : t.text }}>
+            {value < year ? '‹ ' : ''}{value}{value > year ? ' ›' : ''}
+          </Text>
+        </TouchableOpacity>
+      ))}
+      {year !== current && (
+        <TouchableOpacity onPress={() => onChange(current)} style={{ padding: 10 }}>
+          <Text style={{ color: isDark ? '#62E4CD' : '#08756F', fontFamily: 'ManropeBold' }}>This year</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
 }
 
-function yearPickerList(): { year: number; ref: string }[] {
-  const now = new Date();
-  return Array.from({ length: 5 }, (_, i) => {
-    const y = now.getFullYear() - (4 - i);
-    return { year: y, ref: `${y}-01-01` };
-  });
+function PeriodPicker({ date, monthly, onChange, isDark }: {
+  date: string; monthly: boolean; onChange: (date: string) => void; isDark: boolean;
+}) {
+  const t = isDark ? dark : light;
+  const [year, month] = date.split('-').map(Number);
+  const select = (y: number, m: number) => onChange(y + '-' + String(m).padStart(2, '0') + '-01');
+  return (
+    <>
+      <YearPicker year={year} isDark={isDark} onChange={y => select(y, month)} />
+      {monthly && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+          {monthNames.map((name, index) => (
+            <TouchableOpacity key={name} accessibilityRole="button" accessibilityState={{ selected: month === index + 1 }}
+              style={{ flexGrow: 1, minWidth: 54, minHeight: 40, borderRadius: 9, alignItems: 'center',
+                justifyContent: 'center', backgroundColor: month === index + 1 ? '#08756F' : t.bg }}
+              onPress={() => select(year, index + 1)}>
+              <Text style={{ fontFamily: 'ManropeSemiBold', color: month === index + 1 ? '#fff' : t.text }}>{name}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+    </>
+  );
 }
 
 // Use event date for grouping/filtering; fall back to transaction date
@@ -701,7 +712,7 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
   const [newPersonName, setNewPersonName] = useState('');
   const [expandedIds,   setExpandedIds]   = useState<Set<string>>(new Set());
   const [addEntryFor,   setAddEntryFor]   = useState<string | null>(null);
-  const [entryDate,     setEntryDate]     = useState(TODAY);
+  const [entryDate,     setEntryDate]     = useState(todayStr());
   const [entryNote,     setEntryNote]     = useState('');
   const [entryAmt,      setEntryAmt]      = useState('');
 
@@ -738,7 +749,7 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
     await update(persons.map(p => p.id !== pid ? p : {
       ...p, entries: [...p.entries, { id: uid(), date: entryDate, note: entryNote, amount: amt, returned: false }],
     }));
-    setAddEntryFor(null); setEntryDate(TODAY); setEntryNote(''); setEntryAmt('');
+    setAddEntryFor(null); setEntryDate(todayStr()); setEntryNote(''); setEntryAmt('');
   }
 
   function recordRepayment(person: DebtPerson) {
@@ -882,7 +893,7 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
                   <TouchableOpacity
                     style={{ alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1,
                       backgroundColor: isAdding ? t.bg : '#08756F15', borderColor: isAdding ? t.border : '#08756F40' }}
-                    onPress={() => { if (isAdding) setAddEntryFor(null); else { setAddEntryFor(person.id); setEntryDate(TODAY); setEntryNote(''); setEntryAmt(''); } }}>
+                    onPress={() => { if (isAdding) setAddEntryFor(null); else { setAddEntryFor(person.id); setEntryDate(todayStr()); setEntryNote(''); setEntryAmt(''); } }}>
                     <Text style={{ color: isAdding ? t.sub : '#08756F', fontFamily: 'ManropeBold', fontSize: 13 }}>{isAdding ? '✕ Cancel' : '+ Add Entry'}</Text>
                   </TouchableOpacity>
                 </View>
@@ -1035,18 +1046,19 @@ export default function AccountsScreen() {
   const [feedLoading, setFeedLoading]   = useState(false);
   const [feedSource, setFeedSource]     = useState<string>('All');
   const [feedSearch, setFeedSearch]     = useState('');
-  const [refDate,    setRefDate]        = useState(TODAY); // which month/year is selected
+  const [refDate,    setRefDate]        = useState(todayStr()); // which month/year is selected
 
   // ── Yearly Financial Overview ────────────────────────────────────────────────
   const [yYear,     setYYear]     = useState(new Date().getFullYear());
   const [yVenue,    setYVenue]    = useState('All Venues');
-  const [yBookings, setYBookings] = useState<BookingDoc[]>([]);
+  const [venueBookings, setVenueBookings] = useState<BookingDoc[]>([]);
+  const yBookings = useMemo(() => venueBookings.filter(b => b.date.startsWith(yYear + '-')), [venueBookings, yYear]);
   const [yLoading,  setYLoading]  = useState(false);
   const [yExpanded, setYExpanded] = useState<Set<number>>(new Set());
 
   // ── Overall Net Earnings (venue revenue minus ALL business expenses) ─────────
   const [nePeriod,  setNePeriod]  = useState<'Monthly' | 'Yearly'>('Monthly');
-  const [neRefDate, setNeRefDate] = useState(TODAY);
+  const [neRefDate, setNeRefDate] = useState(todayStr());
 
   const loadTxs = useCallback(async () => {
     try {
@@ -1089,17 +1101,16 @@ export default function AccountsScreen() {
 
   useFocusEffect(useCallback(() => { loadTxs(); loadFeed(); }, [loadTxs, loadFeed]));
 
-  // Fetch yearly bookings whenever year or venue filter changes
-  useEffect(() => {
+  useEffect(() => setYExpanded(new Set()), [yYear, yVenue]);
+  useFocusEffect(useCallback(() => {
+    let active = true;
     setYLoading(true);
-    setYExpanded(new Set());
-    const params: { venue?: string } = {};
-    if (yVenue !== 'All Venues') params.venue = yVenue;
-    bookingsApi.getAll(params)
-      .then(all => setYBookings(all.filter(b => new Date(b.date).getFullYear() === yYear)))
-      .catch(() => {})
-      .finally(() => setYLoading(false));
-  }, [yYear, yVenue]);
+    bookingsApi.getAll(yVenue === 'All Venues' ? {} : { venue: yVenue })
+      .then(all => { if (active) setVenueBookings(all); })
+      .catch(() => { if (active) setVenueBookings([]); })
+      .finally(() => { if (active) setYLoading(false); });
+    return () => { active = false; };
+  }, [yVenue]));
 
   function toggleMonth(mi: number) {
     setYExpanded(prev => {
@@ -1180,7 +1191,7 @@ export default function AccountsScreen() {
   // Yearly overview — per-month breakdown of fetched yBookings
   const monthData = useMemo(() =>
     Array.from({ length: 12 }, (_, mi) => {
-      const mBooks = yBookings.filter(b => new Date(b.date).getMonth() === mi);
+      const mBooks = yBookings.filter(b => parseDate(b.date).getMonth() === mi);
       return {
         mi,
         label:    ML_FULL[mi],
@@ -1343,18 +1354,7 @@ export default function AccountsScreen() {
         {/* Year + Venue selectors */}
         <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
           <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.6, marginBottom: 8 }}>SELECT YEAR</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-            {yearPickerList().map(y => {
-              const active = yYear === y.year;
-              return (
-                <TouchableOpacity key={y.year}
-                  style={[s.chip, { backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border, paddingHorizontal: 18, marginRight: 8 }]}
-                  onPress={() => setYYear(y.year)}>
-                  <Text style={{ color: active ? '#fff' : t.sub, fontWeight: active ? '800' : '500', fontSize: 14 }}>{y.year}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+          <YearPicker year={yYear} onChange={setYYear} isDark={isDark} />
           <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.6, marginBottom: 8 }}>VENUE FILTER</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             {['All Venues', ...VENUES].map(v => {
@@ -1537,42 +1537,14 @@ export default function AccountsScreen() {
               return (
                 <TouchableOpacity key={p}
                   style={[s.chip, { backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border, flex: 1, alignItems: 'center', marginRight: 0 }]}
-                  onPress={() => { setNePeriod(p); setNeRefDate(TODAY); }}>
+                  onPress={() => { setNePeriod(p); }}>
                   <Text style={{ color: active ? '#fff' : t.sub, fontWeight: active ? '700' : '500', fontSize: 13 }}>{p}</Text>
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          {/* Month / Year picker */}
-          {nePeriod === 'Monthly' && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-              {monthPickerList().map(m => {
-                const active = neRefDate.startsWith(m.ym);
-                return (
-                  <TouchableOpacity key={m.ym}
-                    style={[s.chip, { backgroundColor: active ? '#3498db' : t.bg, borderColor: active ? '#3498db' : t.border, paddingHorizontal: 10, marginRight: 6 }]}
-                    onPress={() => setNeRefDate(m.ref)}>
-                    <Text style={{ color: active ? '#fff' : t.sub, fontWeight: active ? '700' : '400', fontSize: 11 }}>{m.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
-          {nePeriod === 'Yearly' && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-              {yearPickerList().map(y => {
-                const active = neRefDate.startsWith(String(y.year));
-                return (
-                  <TouchableOpacity key={y.year}
-                    style={[s.chip, { backgroundColor: active ? '#f39c12' : t.bg, borderColor: active ? '#f39c12' : t.border, paddingHorizontal: 16, marginRight: 8 }]}
-                    onPress={() => setNeRefDate(y.ref)}>
-                    <Text style={{ color: active ? '#fff' : t.sub, fontWeight: active ? '700' : '400', fontSize: 13 }}>{y.year}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
+          <PeriodPicker date={neRefDate} monthly={nePeriod === 'Monthly'} onChange={setNeRefDate} isDark={isDark} />
 
           {/* Breakdown */}
           <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingTop: 12 }}>
@@ -1660,6 +1632,19 @@ export default function AccountsScreen() {
             onPress={() => setViewMode('feed')}>
             <Text style={{ color: viewMode === 'feed' ? '#fff' : t.text, fontFamily: 'ManropeBold', fontSize: 13 }}>🔄 All Activity</Text>
           </TouchableOpacity>
+        </View>
+
+        <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
+          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+            {(['All Time', 'Monthly', 'Yearly'] as const).map(option => (
+              <TouchableOpacity key={option} onPress={() => setPeriod(option)}
+                style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 42, borderRadius: 10,
+                  backgroundColor: period === option ? '#08756F' : t.bg }}>
+                <Text style={{ color: period === option ? '#fff' : t.text, fontFamily: 'ManropeBold', fontSize: 13 }}>{option}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {period !== 'All Time' && <PeriodPicker date={refDate} monthly={period === 'Monthly'} onChange={setRefDate} isDark={isDark} />}
         </View>
 
         {viewMode === 'manual' ? (

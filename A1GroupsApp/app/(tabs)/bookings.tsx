@@ -701,7 +701,7 @@ function buildDecorPDF(d: DecorDoc): string {
   const reqRows = d.requiredItems.map(r =>
     `<tr><td style="${TD}">${r.name}</td><td style="${TDR}">${r.quantity}</td><td style="${TD}">${r.description || '&mdash;'}</td></tr>`
   ).join('');
-  const today = new Date().toISOString().slice(0, 10);
+  const today = nowDate();
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/>
 <style>body{margin:0;padding:24px;font-family:Arial,sans-serif;font-size:13px;color:#222;background:#fff;}table{width:100%;border-collapse:collapse;}</style>
 </head><body>

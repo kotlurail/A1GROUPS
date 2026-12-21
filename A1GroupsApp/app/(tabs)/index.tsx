@@ -1,3 +1,4 @@
+import { localDate, recentMonths } from '../../lib/calendar';
 import Modal from '../../lib/TabModal';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useFocusEffect } from 'expo-router';
@@ -12,7 +13,6 @@ import * as Sharing from 'expo-sharing';
 import { inventoryApi, rentalsApi } from '../../lib/api';
 
 const SHEET_MAX_H = Dimensions.get('window').height * 0.88;
-const TODAY = '2026-05-14';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type AppView  = 'dashboard' | 'rentals' | 'stock' | 'inventory';
@@ -130,7 +130,7 @@ const emptyRI = (): RIForm => ({
 });
 const emptyRF = (): RentalForm => ({
   customerName:'', mobile:'', eventName:'', eventType:EVENT_TYPES[0],
-  eventDate:TODAY, venueLocation:VENUES[0], returnDate:'', comments:'', items:[emptyRI()],
+  eventDate:localDate(), venueLocation:VENUES[0], returnDate:'', comments:'', items:[emptyRI()],
 });
 const emptyIF = (): InvForm => ({
   name:'', category:CATEGORIES[0], venue:VENUES[0], totalQty:'', rentalPrice:'', purchasePrice:'', notes:'',
@@ -640,8 +640,9 @@ function DashboardView({entries,inv,isDark,onNewRental}:{entries:RentalEntry[];i
   const pendingItems = entries.reduce((s,e)=>s+e.items.filter(r=>r.returnStatus!=='returned').reduce((ss,r)=>ss+(r.qtyGiven-r.qtyReturned),0),0);
   const lowStock     = inv.filter(item=>calcAvail(item.id,inv,entries)<5).length;
 
-  const YMS=['2025-12','2026-01','2026-02','2026-03','2026-04','2026-05'];
-  const LBLS=['Dec','Jan','Feb','Mar','Apr','May'];
+  const months = recentMonths();
+  const YMS = months.map(m => m.key);
+  const LBLS = months.map(m => m.label);
   const monthRev=YMS.map(ym=>entries.filter(e=>e.createdAt.startsWith(ym)).reduce((s,e)=>s+entryTotal(e),0));
   const monthOut=YMS.map(ym=>entries.filter(e=>e.createdAt.startsWith(ym)).reduce((s,e)=>s+e.items.reduce((ss,r)=>ss+r.qtyGiven,0),0));
 
@@ -674,7 +675,7 @@ function DashboardView({entries,inv,isDark,onNewRental}:{entries:RentalEntry[];i
       <View style={{flexDirection:wideDashboard?'row':'column'}}>
         <View style={wideDashboard && {flex:1}}>
       {/* Monthly Revenue Chart */}
-      <BChart data={[monthRev,[...monthOut.map(v=>v*5)]]} labels={LBLS} colors={['#08756F','#27ae60']} title="Monthly Revenue Overview" isDark={isDark}/>
+      <BChart data={[monthRev,[...monthOut.map(v=>v*5)]]} labels={LBLS} colors={['#08756F','#27ae60']} title={`Monthly Revenue Overview · ${YMS[0].slice(0,4)}${YMS[0].slice(0,4) === YMS[5].slice(0,4) ? '' : '–' + YMS[5].slice(0,4)}`} isDark={isDark}/>
 
         </View>
         <View style={wideDashboard && {flex:1}}>

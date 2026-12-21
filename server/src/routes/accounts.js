@@ -201,7 +201,7 @@ router.get('/feed', async (req, res, next) => {
           type:          tx.type,
           amount:        tx.amount,
           category:      tx.category,
-          reference:     '',
+          reference:     tx.type === 'expense' ? tx.project || '' : '',
           venue:         tx.venue,
           date:          tx.date,
           eventDate:     tx.date,

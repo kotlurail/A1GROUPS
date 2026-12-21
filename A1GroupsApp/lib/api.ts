@@ -9,7 +9,7 @@
 import { Platform } from 'react-native';
 import { getToken } from './auth';
 
-const _configuredUrl = (globalThis as any).process?.env?.EXPO_PUBLIC_API_URL ?? 'https://a1groups.onrender.com';
+const _configuredUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://a1groups.onrender.com';
 
 // Android emulator cannot reach host's localhost — remap automatically
 export const BASE_URL =
@@ -68,6 +68,7 @@ export const authApi = {
 // ─── Types (mirror backend models) ────────────────────────────────────────────
 
 export interface Transaction {
+  project?: string;
   _id:           string;
   type:          'income' | 'expense';
   amount:        number;

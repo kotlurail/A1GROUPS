@@ -1,4 +1,5 @@
 import { localDate as todayStr, monthNames } from '../../lib/calendar';
+import { groupProjects, projectKey, projectName, projectRows } from '../../lib/projects';
 import Modal from '../../lib/TabModal';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -79,6 +80,7 @@ type TxFilter = 'All' | 'Income' | 'Expense';
 type SortKey  = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc' | 'venue-az' | 'category-az' | 'type-income' | 'type-expense' | 'status';
 
 interface Transaction {
+  project?: string;
   id: string;
   type: TxType;
   venue: string;
@@ -91,6 +93,7 @@ interface Transaction {
 }
 
 interface TxForm {
+  project?: string;
   type: TxType; venue: string; category: string; amount: string;
   paymentMethod: string; date: string; comments: string; status: TxStatus;
 }
@@ -136,7 +139,7 @@ function applyRepayment(person: DebtPerson, paise: number, entryId?: string): De
 // ─── Constants ────────────────────────────────────────────────────────────────
 const VENUES          = ['A1 Function Hall', 'A1 Grand', 'A1 Events & Decors','Family','Others','Credit'];
 const INCOME_TYPES    = ['Hall Booking', 'Decoration Booking', 'Advance Payment', 'Full Payment', 'Catering Income', 'Other Income'];
-const EXPENSE_TYPES   = ['Monthly Rent', 'Current Bill', 'Salaries', 'Daily Expenses', 'Investments', 'Maintenance', 'Decoration Expenses', 'Marketing', 'Fuel Charges', 'Other Expenses','Medicines','Food','Travel'];
+const EXPENSE_TYPES   = ['Monthly Rent', 'Current Bill', 'Salaries', 'Daily Expenses', 'Investments','Renovation','Materials','Labour', 'Maintenance', 'Decoration Expenses', 'Marketing', 'Fuel Charges', 'Other Expenses','Medicines','Food','Travel'];
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card'];
 const PERIODS: Period[]   = ['Daily', 'Weekly', 'Monthly', 'Yearly', 'All Time'];
 const STATUS_OPTIONS  = ['completed', 'pending', 'cancelled'];
@@ -209,13 +212,18 @@ const light = { bg: '#F1F5F7', card: '#FFFFFF', text: '#12283E', sub: '#566B7D',
 const dark  = { bg: '#0B1929', card: '#14283B', text: '#F1FAFC', sub: '#AEC3D3', border: 'rgba(8,117,111,0.2)',  input: '#0B1929' };
 
 // ─── SelectField ──────────────────────────────────────────────────────────────
-function SelectField({ label, value, options, onChange, isDark }: {
+const cleanCategory = (value: string) => value.trim().replace(/\s+/g, ' ');
+
+function SelectField({ label, value, options, onChange, isDark, allowCreate = false }: {
+  allowCreate?: boolean;
   label?: string; value: string; options: string[]; onChange: (v: string) => void; isDark: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const t = isDark ? dark : light;
-  const fil = options.filter(o => o.toLowerCase().includes(search.toLowerCase()));
+  const query = allowCreate ? cleanCategory(search) : search;
+  const fil = options.filter(o => o.toLowerCase().includes(query.toLowerCase()));
+  const canCreate = allowCreate && !!query && !options.some(o => o.toLowerCase() === query.toLowerCase());
   return (
     <>
       {label && <Text style={[s.fieldLabel, { color: t.sub }]}>{label}</Text>}
@@ -226,15 +234,29 @@ function SelectField({ label, value, options, onChange, isDark }: {
         <Text style={{ color: value ? t.text : t.sub, flex: 1 }}>{value || 'Select...'}</Text>
         <Text style={{ color: t.sub }}>▾</Text>
       </TouchableOpacity>
-      <Modal visible={open} transparent statusBarTranslucent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <TouchableOpacity style={s.overlay} activeOpacity={1} onPress={() => setOpen(false)}>
-          <View style={[s.selectPanel, { backgroundColor: t.card, borderColor: t.border }]} onStartShouldSetResponder={() => true}>
+      <Modal visible={open} transparent statusBarTranslucent animationType={Platform.OS === 'web' ? 'none' : 'fade'} onRequestClose={() => setOpen(false)}>
+        <View style={s.overlay}>
+          <TouchableOpacity
+            accessibilityLabel="Close picker"
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setOpen(false)}
+          />
+          <View style={[s.selectPanel, { backgroundColor: t.card, borderColor: t.border }]}>
             <TextInput
               style={[s.selectSearch, { backgroundColor: t.bg, color: t.text, borderColor: t.border }]}
-              placeholder="Search..." placeholderTextColor={t.sub}
+              placeholder={allowCreate ? 'Search or type a new category' : 'Search...'} placeholderTextColor={t.sub}
+              maxLength={allowCreate ? 80 : undefined}
               value={search} onChangeText={setSearch} autoFocus
             />
-            <ScrollView style={{ maxHeight: 220 }}>
+            {canCreate && (
+              <TouchableOpacity accessibilityRole="button"
+                style={{ backgroundColor: '#08756F', padding: 12, borderRadius: 10, marginBottom: 8 }}
+                onPress={() => { onChange(query); setOpen(false); }}>
+                <Text style={{ color: '#fff', fontFamily: 'ManropeBold' }}>+ Add “{query}”</Text>
+              </TouchableOpacity>
+            )}
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 220 }}>
               {fil.map(o => (
                 <TouchableOpacity key={o} style={s.selectOpt} onPress={() => { onChange(o); setOpen(false); }}>
                   <Text style={{ color: value === o ? '#08756F' : t.text, fontWeight: value === o ? '700' : '400' }}>{o}</Text>
@@ -242,7 +264,7 @@ function SelectField({ label, value, options, onChange, isDark }: {
               ))}
             </ScrollView>
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
     </>
   );
@@ -256,7 +278,7 @@ function DateField({ label, value, onChange, isDark }: { label: string; value: s
       <View style={{ marginBottom: 12 }}>
         <Text style={[s.fieldLabel, { color: t.sub }]}>{label}</Text>
         <input type="date" value={value} onChange={e => onChange((e.target as HTMLInputElement).value)}
-          style={{ padding: 10, borderRadius: 8, border: `1px solid ${t.border}`, backgroundColor: t.card, color: t.text, width: '100%', fontSize: 14 }} />
+          style={{ padding: 10, borderRadius: 8, border: `1px solid ${t.border}`, backgroundColor: t.card, color: t.text, width: '100%', boxSizing: 'border-box', fontSize: 14 }} />
       </View>
     );
   }
@@ -360,6 +382,7 @@ function TxRow({ tx, onView, onEdit, onDelete, onPrint, isDark }: {
           </Text>
         </View>
       </View>
+      {!!tx.project && !inc && <Text style={{ color: isDark ? '#62E4CD' : '#08756F', fontFamily: 'ManropeBold', fontSize: 12, marginBottom: 6 }}>Project · {tx.project}</Text>}
       {!!tx.comments && <Text style={{ color: t.sub, fontSize: 11, marginBottom: 6 }} numberOfLines={1}>{tx.comments}</Text>}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         {(['👁', '✏️', '🗑', '🖨'] as const).map((icon, i) => {
@@ -377,12 +400,14 @@ function TxRow({ tx, onView, onEdit, onDelete, onPrint, isDark }: {
 }
 
 // ─── TxModal ──────────────────────────────────────────────────────────────────
-function TxModal({ visible, form, setForm, onSave, onClose, isDark, isEdit }: {
+function TxModal({ expenseCategories, projects, requireProject, saving, visible, form, setForm, onSave, onClose, isDark, isEdit }: {
+  expenseCategories: string[];
+  projects: string[]; requireProject: boolean; saving: boolean;
   visible: boolean; form: TxForm; setForm(f: TxForm): void; onSave(): void; onClose(): void; isDark: boolean; isEdit: boolean;
 }) {
   const t = isDark ? dark : light;
   const insets = useSafeAreaInsets();
-  const cats = form.type === 'income' ? INCOME_TYPES : EXPENSE_TYPES;
+  const cats = form.type === 'income' ? INCOME_TYPES : Array.from(new Set([...expenseCategories, form.category]));
   return (
     <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
       <View style={s.overlay}>
@@ -393,7 +418,8 @@ function TxModal({ visible, form, setForm, onSave, onClose, isDark, isEdit }: {
               <View style={{ flex: 1 }} />
               <TouchableOpacity onPress={onClose}><Text style={{ color: t.sub, fontSize: 22 }}>✕</Text></TouchableOpacity>
             </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {!requireProject && <>
               <Text style={[s.fieldLabel, { color: t.sub }]}>Type</Text>
               <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
                 {(['income', 'expense'] as TxType[]).map(tp => {
@@ -407,9 +433,27 @@ function TxModal({ visible, form, setForm, onSave, onClose, isDark, isEdit }: {
                   );
                 })}
               </View>
-              <SelectField label="Venue" value={form.venue} options={VENUES} onChange={v => setForm({ ...form, venue: v })} isDark={isDark} />
+              </>}
+              <SelectField label="Venue" value={form.venue} options={VENUES}
+                onChange={v => setForm({ ...form, venue: v, project: v === form.venue ? form.project : '' })} isDark={isDark} />
+              {form.type === 'expense' && (
+                <View style={{ marginTop: 12 }}>
+                  <Text style={[s.fieldLabel, { color: t.sub }]}>Project{requireProject ? '' : ' (optional)'}</Text>
+                  <TextInput accessibilityLabel="Project name" maxLength={80} placeholder="e.g. Main hall renovation"
+                    placeholderTextColor={t.sub} style={[s.input, { backgroundColor: t.card, borderColor: t.border, color: t.text }]}
+                    value={form.project ?? ''} onChangeText={project => setForm({ ...form, project })} />
+                  {projects.length > 0 && (
+                    <SelectField label="Use an existing project" value={projects.find(p => p.toLowerCase() === projectName(form.project).toLowerCase()) ?? ''}
+                      options={projects} onChange={project => setForm({ ...form, project })} isDark={isDark} />
+                  )}
+                  {requireProject && !projects.some(p => p.toLowerCase() === projectName(form.project).toLowerCase()) && <Text style={{ color: t.sub, fontSize: 12 }}>Save the first expense to create the project.</Text>}
+                </View>
+              )}
               <View style={{ height: 12 }} />
-              <SelectField label="Category" value={form.category} options={cats} onChange={v => setForm({ ...form, category: v })} isDark={isDark} />
+              <SelectField label="Category" allowCreate={form.type === 'expense'} value={form.category} options={cats} onChange={v => setForm({ ...form, category: v })} isDark={isDark} />
+              {form.type === 'expense' && (
+                <Text style={{ color: t.sub, fontSize: 12, marginTop: 5 }}>Open the list to choose or add a category.</Text>
+              )}
               <View style={{ height: 12 }} />
               <Text style={[s.fieldLabel, { color: t.sub }]}>Amount (₹)</Text>
               <TextInput
@@ -428,8 +472,8 @@ function TxModal({ visible, form, setForm, onSave, onClose, isDark, isEdit }: {
                 value={form.comments} onChangeText={v => setForm({ ...form, comments: v })}
                 multiline placeholder="Optional notes..." placeholderTextColor={t.sub}
               />
-              <TouchableOpacity style={[s.saveBtn, { backgroundColor: form.type === 'income' ? '#27ae60' : '#e74c3c' }]} onPress={onSave}>
-                <Text style={s.saveTxt}>{isEdit ? 'Update Transaction' : form.type === 'expense' ? 'Save Expense' : 'Add Transaction'}</Text>
+              <TouchableOpacity style={[s.saveBtn, { backgroundColor: form.type === 'income' ? '#27ae60' : '#e74c3c' }]} disabled={saving} onPress={onSave}>
+                <Text style={s.saveTxt}>{saving ? 'Saving…' : isEdit ? 'Update Transaction' : form.type === 'expense' ? 'Save Expense' : 'Add Transaction'}</Text>
               </TouchableOpacity>
               <View style={{ height: 24 }} />
             </ScrollView>
@@ -466,7 +510,7 @@ function DetailModal({ tx, onClose, onEdit, onDelete, isDark }: {
               <Text style={{ color: sc[tx.status], fontFamily: 'ManropeSemiBold' }}>{tx.status}</Text>
             </View>
           </View>
-          {([['Category', tx.category], ['Venue', tx.venue], ['Date', tx.date], ['Payment', tx.paymentMethod], ['Comments', tx.comments || '—']] as [string,string][]).map(([k, v]) => (
+          {([['Category', tx.category], ['Venue', tx.venue], ...(tx.project && tx.type === 'expense' ? [['Project', tx.project]] : []), ['Date', tx.date], ['Payment', tx.paymentMethod], ['Comments', tx.comments || '—']] as [string,string][]).map(([k, v]) => (
             <View key={k} style={[s.detailRow, { borderBottomColor: t.border }]}>
               <Text style={{ color: t.sub, fontSize: 13, flex: 1 }}>{k}</Text>
               <Text style={{ color: t.text, fontSize: 13, flex: 2, textAlign: 'right' }}>{v}</Text>
@@ -1021,11 +1065,26 @@ export default function AccountsScreen() {
   const router = useRouter();
   const { action } = useLocalSearchParams<{ action?: string }>();
 
-  const [activeTab, setActiveTab] = useState<'accounts' | 'debt' | 'loans'>('accounts');
+  const [activeTab, setActiveTab] = useState<'accounts' | 'projects' | 'debt' | 'loans'>('accounts');
   const [debtors,   setDebtors]   = useState<DebtPerson[]>([]);
   const [lenders,   setLenders]   = useState<DebtPerson[]>([]);
 
   const [txs, setTxs]           = useState<Transaction[]>([]);
+  const projects = useMemo(() => groupProjects(txs), [txs]);
+  const expenseCategories = useMemo(() => {
+    const names = new Map(EXPENSE_TYPES.map(name => [name.toLowerCase(), name]));
+    for (const tx of txs) {
+      if (tx.type !== 'expense') continue;
+      const name = cleanCategory(tx.category);
+      if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    }
+    return [...names.values()];
+  }, [txs]);
+  const [expandedProject, setExpandedProject] = useState('');
+  const [projectSearch, setProjectSearch] = useState('');
+  const [saving, setSaving] = useState(false);
+  const selectedProject = projects.find(p => p.key === expandedProject);
+  const visibleProjects = selectedProject ? [selectedProject] : projects.filter(p => (p.name + ' ' + p.venue).toLowerCase().includes(projectSearch.trim().toLowerCase()));
   const [loading, setLoading]   = useState(true);
   const [period, setPeriod]     = useState<Period>('All Time');
   const [venue, setVenue]       = useState('All Venues');
@@ -1093,11 +1152,12 @@ export default function AccountsScreen() {
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'android' || activeTab === 'accounts') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      setActiveTab('accounts');
+      if (activeTab === 'projects' && selectedProject) setExpandedProject('');
+      else setActiveTab('accounts');
       return true;
     });
     return () => back.remove();
-  }, [activeTab]));
+  }, [activeTab, selectedProject]));
 
   useFocusEffect(useCallback(() => { loadTxs(); loadFeed(); }, [loadTxs, loadFeed]));
 
@@ -1129,7 +1189,7 @@ export default function AccountsScreen() {
     const pOk = isInPeriod(tx.date, period, refDate);
     const vOk = venue === 'All Venues' || tx.venue === venue;
     const tOk = typeF === 'All' || (typeF === 'Income' ? tx.type === 'income' : tx.type === 'expense');
-    const sOk = !search || [tx.category, tx.venue, ...('source' in tx ? [tx.reference, tx.note] : [tx.comments])].some(f => f.toLowerCase().includes(search.toLowerCase()));
+    const sOk = !search || [tx.category, tx.venue, ...('source' in tx ? [tx.reference, tx.note] : [tx.comments, tx.project ?? ''])].some(f => f.toLowerCase().includes(search.toLowerCase()));
     return pOk && vOk && tOk && sOk;
   }), [transactions, period, refDate, venue, typeF, search]);
 
@@ -1222,30 +1282,58 @@ export default function AccountsScreen() {
     setShowAdd(true);
   }, [action, router]);
 
+  function addProjectExpense(venue = VENUES[0], project = '') {
+    setForm({ ...emptyForm(), type: 'expense', venue, project, category: 'Renovation' });
+    setEditTx(null);
+    setIsEdit(false);
+    setShowAdd(true);
+  }
+
   function openAdd() { setForm(emptyForm()); setIsEdit(false); setEditTx(null); setShowAdd(true); }
   function openEdit(tx: Transaction) { setForm({ ...tx, amount: String(tx.amount) }); setIsEdit(true); setEditTx(tx); setShowAdd(true); }
 
   async function handleSave() {
-    const amt = parseFloat(form.amount);
-    if (!form.venue || !form.category || isNaN(amt) || amt <= 0 || !form.date) {
+    if (saving) return;
+    const name = form.type === 'expense' ? projectName(form.project) : '';
+    if (activeTab === 'projects' && !isEdit && !name) {
+      if (Platform.OS === 'web') window.alert('Enter a project name.');
+      else Alert.alert('Project', 'Enter a project name.');
+      return;
+    }
+    const amt = Number(form.amount);
+    if (!form.venue || !form.category || !Number.isFinite(amt) || amt <= 0 || !form.date) {
       if (Platform.OS === 'web') window.alert('Please fill all required fields.');
       else Alert.alert('Validation', 'Please fill all required fields.');
       return;
     }
     try {
-      const payload = { ...form, amount: amt };
+      setSaving(true);
+      const project = projects.find(p => p.venue === form.venue && p.name.toLowerCase() === name.toLowerCase())?.name ?? name;
+      const payload = { ...form, amount: amt, project };
+      let savedProject: string | undefined;
       if (isEdit && editTx) {
         const updated = await transactionsApi.update(editTx.id, payload);
+        savedProject = updated.project;
         setTxs(prev => prev.map(x => x.id === editTx.id ? { ...updated, id: updated._id } : x));
       } else {
         const created = await transactionsApi.create(payload);
+        savedProject = created.project;
         setTxs(prev => [{ ...created, id: created._id }, ...prev]);
+      }
+      if (project && !savedProject) {
+        const message = 'Expense saved without the project. Update the server, then edit this expense to assign it. Do not enter it again.';
+        if (Platform.OS === 'web') window.alert(message);
+        else Alert.alert('Project unavailable', message);
+      } else if (project && activeTab === 'projects') {
+        setProjectSearch('');
+        setExpandedProject(projectKey(form.venue, project));
       }
       setShowAdd(false); setEditTx(null);
       void loadFeed();
     } catch (e: any) {
-      Alert.alert('Error', e.message);
-    }
+      if (Platform.OS === 'web') window.alert(e.message);
+      else Alert.alert('Error', e.message);
+    } finally { setSaving(false); }
   }
 
   function handleDelete(id: string) {
@@ -1253,6 +1341,7 @@ export default function AccountsScreen() {
       try {
         await transactionsApi.remove(id);
         setTxs(prev => prev.filter(x => x.id !== id));
+        void loadFeed();
       } catch (e: any) {
         Alert.alert('Error', e.message);
       }
@@ -1295,6 +1384,28 @@ export default function AccountsScreen() {
     }
   }, [filtered, sortKey]);
 
+  const transactionRows = useMemo(() => projectRows(sorted, tx => 'source' in tx ? undefined : tx.project), [sorted]);
+
+  function projectSummary(p: Pick<typeof projects[number], 'key' | 'venue' | 'name' | 'paid' | 'pending'> & { entries: readonly unknown[] }) {
+    return (
+      <TouchableOpacity key={p.key} accessibilityRole="button" accessibilityLabel={'View project ' + p.name + ' at ' + p.venue}
+        style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border, gap: 6 }]}
+        onPress={() => {
+          setProjectSearch('');
+          setExpandedProject(p.key);
+          setActiveTab('projects');
+        }}>
+        <Text style={{ color: t.sub, fontSize: 12 }}>Project · {p.venue} · {p.entries.length} {p.entries.length === 1 ? 'entry' : 'entries'}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Text style={{ flexGrow: 1, color: t.text, fontFamily: 'ManropeBold', fontSize: 16 }}>{p.name}</Text>
+          <Text style={{ color: t.text, fontFamily: 'ManropeExtraBold', fontSize: 16 }}>{fmt((p.paid + p.pending) / 100)}</Text>
+        </View>
+        <Text style={{ color: t.sub, fontSize: 12 }}>Paid {fmt(p.paid / 100)} · Pending {fmt(p.pending / 100)}</Text>
+        <Text style={{ color: isDark ? '#62E4CD' : '#08756F', fontFamily: 'ManropeBold', fontSize: 13 }}>View full project ›</Text>
+      </TouchableOpacity>
+    );
+  }
+
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: t.bg }]}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
@@ -1316,12 +1427,12 @@ export default function AccountsScreen() {
 
       {/* ── TAB SWITCHER ───────────────────────────────────────────────── */}
       <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 10, gap: 8, backgroundColor: t.card, borderBottomWidth: 1, borderBottomColor: t.border }}>
-        {(['accounts', 'debt', 'loans'] as const).map(tab => {
-          const labels: Record<string, string> = { accounts: '💰 Accounts', debt: '📋 Debt', loans: '💳 Loans Given' };
+        {(['accounts', 'projects', 'debt', 'loans'] as const).map(tab => {
+          const labels: Record<string, string> = { accounts: 'Accounts', projects: 'Projects', debt: 'Debt', loans: 'Loans Given' };
           const active = activeTab === tab;
           return (
             <TouchableOpacity key={tab}
-              style={[s.typeChip, { backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border }]}
+              style={[s.typeChip, { justifyContent: 'center', flexGrow: tab === 'loans' ? 1.35 : 1, backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border }]}
               onPress={() => setActiveTab(tab)}>
               <Text style={{ color: active ? '#fff' : t.text, fontWeight: active ? '700' : '500', fontSize: 12 }}>{labels[tab]}</Text>
             </TouchableOpacity>
@@ -1330,7 +1441,82 @@ export default function AccountsScreen() {
       </View>
 
       <View style={{ flex: 1 }}>
-      {activeTab !== 'accounts' ? (
+      {activeTab === 'projects' ? (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 16, paddingBottom: 48 }}>
+          {selectedProject ? (
+            <TouchableOpacity onPress={() => setExpandedProject('')} style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+              <Text style={{ color: isDark ? '#62E4CD' : '#08756F', fontFamily: 'ManropeBold' }}>‹ All projects</Text>
+            </TouchableOpacity>
+          ) : (
+          <View style={{ marginHorizontal: 16, gap: 12, marginBottom: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={{ flexGrow: 1, fontSize: 19, fontFamily: 'ManropeExtraBold', color: t.text }}>Expense projects</Text>
+              <TouchableOpacity accessibilityRole="button" style={[s.addBtn, { backgroundColor: '#08756F' }]}
+                onPress={() => addProjectExpense()}>
+                <Text style={s.saveTxt}>+ New project</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: t.sub, fontSize: 13, lineHeight: 20 }}>
+              Group expenses across months by venue and project. To include a past expense, edit it and enter the project name.
+            </Text>
+            {projects.length > 0 && <TextInput style={[s.searchBox, { backgroundColor: t.card, borderColor: t.border, color: t.text }]}
+              value={projectSearch} onChangeText={setProjectSearch} placeholder="Search projects or venues" placeholderTextColor={t.sub} />}
+          </View>
+          )}
+          {loading ? <ActivityIndicator color="#08756F" /> : !visibleProjects.length ? (
+            <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
+              <Text style={{ color: t.text, fontFamily: 'ManropeBold', marginBottom: 6 }}>{projects.length ? 'No matching projects' : 'Planning a renovation?'}</Text>
+              <Text style={{ color: t.sub, lineHeight: 21 }}>{projects.length ? 'Try another project name or venue.' : 'Tap New project, choose a venue and save your first expense. Add further expenses to the same project as work progresses.'}</Text>
+            </View>
+          ) : visibleProjects.map(p => {
+            const expanded = expandedProject === p.key;
+            return (
+              <View key={p.key} style={{ marginBottom: 10 }}>
+                <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
+                  <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }}
+                    onPress={() => setExpandedProject(expanded ? '' : p.key)}>
+                    <Text style={{ color: t.sub, fontSize: 12, fontFamily: 'ManropeSemiBold' }}>{p.venue} · {p.entries.length} {p.entries.length === 1 ? 'entry' : 'entries'}</Text>
+                    <Text style={{ fontSize: 18, color: t.text, fontFamily: 'ManropeExtraBold', marginVertical: 6 }}>{p.name}</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingVertical: 12, borderTopWidth: 1, borderColor: t.border }}>
+                      {([['Paid', p.paid], ['Pending', p.pending], ['Total cost', p.paid + p.pending]] as const).map(([label, value]) => (
+                        <View key={label} style={{ flexGrow: 1, minWidth: 72 }}>
+                          <Text style={{ fontSize: 12, color: t.sub }}>{label}</Text>
+                          <Text style={{ fontSize: 16, color: t.text, fontFamily: 'ManropeExtraBold' }}>{fmt(value / 100)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <TouchableOpacity onPress={() => setExpandedProject(expanded ? '' : p.key)} style={{ paddingVertical: 10 }}>
+                      <Text style={{ color: isDark ? '#62E4CD' : '#08756F', fontFamily: 'ManropeBold' }}>{expanded ? 'Hide details' : 'View expenses'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" style={[s.addBtn, { backgroundColor: '#08756F' }]} onPress={() => addProjectExpense(p.venue,p.name)}>
+                      <Text style={{ color: '#fff', fontSize: 13, fontFamily: 'ManropeBold' }}>+ Add expense</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {expanded && p.categories.size > 0 && (
+                    <View style={{ borderTopWidth: 1, borderColor: t.border, marginTop: 14, paddingTop: 12, gap: 6 }}>
+                      <Text style={{ color: t.text, fontFamily: 'ManropeBold' }}>Paid by category</Text>
+                      {Array.from(p.categories).map(([category, paid]) => (
+                        <View key={category} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                          <Text style={{ color: t.sub }}>{category}</Text>
+                          <Text style={{ color: t.text, fontFamily: 'ManropeSemiBold' }}>{fmt(paid / 100)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  {expanded && p.entries.some(tx => tx.status === 'cancelled') && <Text style={{ color: t.sub, marginTop: 12 }}>Cancelled entries are excluded from totals.</Text>}
+                </View>
+                {expanded && p.entries.map(tx => (
+                  <TxRow key={tx.id} tx={tx} isDark={isDark}
+                    onView={() => setViewTx(tx)} onEdit={() => openEdit(tx)}
+                    onDelete={() => handleDelete(tx.id)} onPrint={() => handlePrint(tx)} />
+                ))}
+              </View>
+            );
+          })}
+        </ScrollView>
+      ) : activeTab !== 'accounts' ? (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 16, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
           <DebtTab key={activeTab}
             persons={activeTab === 'debt' ? debtors : lenders}
@@ -1651,7 +1837,7 @@ export default function AccountsScreen() {
           <>
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, marginBottom: 8 }}>
               <Text style={[s.sectionTitle, { color: t.text, marginBottom: 0, paddingHorizontal: 0, flex: 1 }]}>
-                Transactions ({filtered.length})
+                Transactions ({transactionRows.length})
               </Text>
               <TouchableOpacity
                 style={[s.sortBtn, { backgroundColor: sortKey !== 'date-desc' ? '#08756F' : t.card, borderColor: sortKey !== 'date-desc' ? '#08756F' : t.border }]}
@@ -1676,13 +1862,17 @@ export default function AccountsScreen() {
                 <Text style={{ fontSize: 40 }}>📂</Text>
                 <Text style={{ color: t.sub, marginTop: 8 }}>No transactions found</Text>
               </View>
-            ) : sorted.map(tx => 'source' in tx ? (
+            ) : transactionRows.map(row => {
+              if ('group' in row) return projectSummary(row.group);
+              const tx = row.item;
+              return 'source' in tx ? (
               <FeedRow key={tx.id} item={tx} isDark={isDark} />
             ) : (
               <TxRow key={tx.id} tx={tx} isDark={isDark}
                 onView={() => setViewTx(tx)} onEdit={() => openEdit(tx)}
                 onDelete={() => handleDelete(tx.id)} onPrint={() => handlePrint(tx)} />
-            ))}
+              );
+            })}
           </>
         ) : (
           <>
@@ -1709,13 +1899,14 @@ export default function AccountsScreen() {
               </TouchableOpacity>
             </View>
             {(() => {
-              const displayFeed = feedItems.filter(item => {
+              const matchingFeed = feedItems.filter(item => {
                 const srcOk    = feedSource === 'All' || item.source === feedSource;
                 const periodOk = isInPeriod(evDate(item), period, refDate);
                 const searchOk = !feedSearch || [item.category, item.reference, item.venue, item.note]
                   .some(f => f?.toLowerCase().includes(feedSearch.toLowerCase()));
                 return srcOk && periodOk && searchOk;
               });
+              const displayFeed = projectRows(matchingFeed, item => item.source === 'Manual' ? item.reference : undefined);
               return (
                 <>
                   <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
@@ -1732,7 +1923,7 @@ export default function AccountsScreen() {
                       <Text style={{ fontSize: 40 }}>📭</Text>
                       <Text style={{ color: t.sub, marginTop: 8 }}>No activity found</Text>
                     </View>
-                  ) : displayFeed.map(item => <FeedRow key={item.id} item={item} isDark={isDark} />)}
+                  ) : displayFeed.map(row => 'group' in row ? projectSummary(row.group) : <FeedRow key={row.item.id} item={row.item} isDark={isDark} />)}
                 </>
               );
             })()}
@@ -1743,7 +1934,8 @@ export default function AccountsScreen() {
       )}
       </View>
 
-      <TxModal visible={showAdd} form={form} setForm={setForm} onSave={handleSave}
+      <TxModal expenseCategories={expenseCategories} projects={projects.filter(p => p.venue === form.venue).map(p => p.name)}
+        requireProject={activeTab === 'projects' && !isEdit} saving={saving} visible={showAdd} form={form} setForm={setForm} onSave={handleSave}
         onClose={() => { setShowAdd(false); setEditTx(null); }} isDark={isDark} isEdit={isEdit} />
       <DetailModal tx={viewTx} onClose={() => setViewTx(null)}
         onEdit={() => { if (viewTx) { openEdit(viewTx); setViewTx(null); } }}

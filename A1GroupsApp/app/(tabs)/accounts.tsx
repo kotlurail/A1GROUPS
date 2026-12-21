@@ -1,7 +1,8 @@
+import Modal from '../../lib/TabModal';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  View, Text, ScrollView, TouchableOpacity, Modal, TextInput,
+  BackHandler, View, Text, ScrollView, TouchableOpacity, TextInput,
   StyleSheet, Platform, Alert, Dimensions, KeyboardAvoidingView, StatusBar,
   ActivityIndicator,
 } from 'react-native';
@@ -12,7 +13,6 @@ import * as Sharing from 'expo-sharing';
 import { transactionsApi, accountsApi, bookingsApi, FeedItem, BookingDoc } from '../../lib/api';
 import { documentDirectory, getInfoAsync, readAsStringAsync, writeAsStringAsync } from 'expo-file-system/legacy';
 
-const W = Dimensions.get('window').width;
 const SHEET_MAX_H = Dimensions.get('window').height * 0.88;
 
 function todayStr() {
@@ -86,10 +86,40 @@ interface TxForm {
 
 // ─── Debt / Loans types ───────────────────────────────────────────────────────
 interface DebtEntry {
-  id: string; date: string; note: string; amount: number; returned: boolean;
+  id: string; date: string; note: string; amount: number; returned: boolean; clearedPaise?: number;
 }
 interface DebtPerson {
   id: string; name: string; entries: DebtEntry[];
+}
+
+function pendingPaise(entry: DebtEntry) {
+  return entry.returned ? 0 : Math.max(0, Math.round(entry.amount * 100) - (entry.clearedPaise ?? 0));
+}
+
+function repaymentPaise(input: string, pending: number) {
+  const value = input.trim();
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return 0;
+  const paise = Math.round(Number(value) * 100);
+  return Number.isSafeInteger(paise) && paise > 0 && paise <= Math.round(pending * 100) ? paise : 0;
+}
+
+function applyRepayment(person: DebtPerson, paise: number, entryId?: string): DebtPerson {
+  const entries = [...person.entries];
+  const oldest = entries.map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => entryId === undefined || entry.id === entryId)
+    .sort((a, b) => a.entry.date.localeCompare(b.entry.date));
+  let left = paise;
+  for (const { entry, index } of oldest) {
+    if (!left) break;
+    const due = pendingPaise(entry);
+    if (!due) continue;
+    // Keep the previous partial amount so reopening a completed entry restores it.
+    entries[index] = left >= due
+      ? { ...entry, returned: true }
+      : { ...entry, clearedPaise: (entry.clearedPaise ?? 0) + left };
+    left -= Math.min(due, left);
+  }
+  return { ...person, entries };
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -164,8 +194,8 @@ async function savePersons(key: string, data: DebtPerson[]): Promise<void> {
 }
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
-const light = { bg: '#EEF0FF', card: '#FFFFFF', text: '#1A1A2E', sub: '#6E6E8D', border: 'rgba(123,97,255,0.12)', input: '#F7F5FF' };
-const dark  = { bg: '#12102B', card: '#1E1B3A', text: '#F0EDFF', sub: '#9B98C0', border: 'rgba(123,97,255,0.2)',  input: '#12102B' };
+const light = { bg: '#F1F5F7', card: '#FFFFFF', text: '#12283E', sub: '#566B7D', border: 'rgba(8,117,111,0.12)', input: '#F6F9FB' };
+const dark  = { bg: '#0B1929', card: '#14283B', text: '#F1FAFC', sub: '#AEC3D3', border: 'rgba(8,117,111,0.2)',  input: '#0B1929' };
 
 // ─── SelectField ──────────────────────────────────────────────────────────────
 function SelectField({ label, value, options, onChange, isDark }: {
@@ -196,7 +226,7 @@ function SelectField({ label, value, options, onChange, isDark }: {
             <ScrollView style={{ maxHeight: 220 }}>
               {fil.map(o => (
                 <TouchableOpacity key={o} style={s.selectOpt} onPress={() => { onChange(o); setOpen(false); }}>
-                  <Text style={{ color: value === o ? '#6C63FF' : t.text, fontWeight: value === o ? '700' : '400' }}>{o}</Text>
+                  <Text style={{ color: value === o ? '#08756F' : t.text, fontWeight: value === o ? '700' : '400' }}>{o}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -278,7 +308,7 @@ function HBar({ label, value, max, color, isDark }: { label: string; value: numb
     <View style={{ marginBottom: 10 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 }}>
         <Text style={{ color: t.text, fontSize: 12 }} numberOfLines={1}>{label}</Text>
-        <Text style={{ color, fontSize: 12, fontWeight: '600' }}>{fmt(value)}</Text>
+        <Text style={{ color, fontSize: 12, fontFamily: 'ManropeSemiBold' }}>{fmt(value)}</Text>
       </View>
       <View style={{ height: 6, backgroundColor: t.border, borderRadius: 3 }}>
         <View style={{ height: 6, width: `${pct}%` as any, backgroundColor: color, borderRadius: 3 }} />
@@ -298,11 +328,11 @@ function TxRow({ tx, onView, onEdit, onDelete, onPrint, isDark }: {
     <View style={[s.txRow, { backgroundColor: t.card, borderColor: t.border }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
         <View style={[s.txBadge, { backgroundColor: inc ? '#27ae6020' : '#e74c3c20' }]}>
-          <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 10, fontWeight: '700' }}>{inc ? '+INC' : '-EXP'}</Text>
+          <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 10, fontFamily: 'ManropeBold' }}>{inc ? '+INC' : '-EXP'}</Text>
         </View>
         <Text style={[s.txCat, { color: t.text }]}>{tx.category}</Text>
         <View style={{ flex: 1 }} />
-        <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 14, fontWeight: '800' }}>
+        <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>
           {inc ? '+' : '-'}{fmt(tx.amount)}
         </Text>
       </View>
@@ -314,7 +344,7 @@ function TxRow({ tx, onView, onEdit, onDelete, onPrint, isDark }: {
         <Text style={{ color: t.sub, fontSize: 11 }}>{tx.paymentMethod}</Text>
         <View style={{ flex: 1 }} />
         <View style={[s.txStatus, { backgroundColor: sc[tx.status] + '20' }]}>
-          <Text style={{ color: sc[tx.status], fontSize: 10, fontWeight: '600' }}>
+          <Text style={{ color: sc[tx.status], fontSize: 10, fontFamily: 'ManropeSemiBold' }}>
             {tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
           </Text>
         </View>
@@ -348,7 +378,7 @@ function TxModal({ visible, form, setForm, onSave, onClose, isDark, isEdit }: {
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ width: '100%', position: 'absolute', bottom: 0 }}>
           <View style={[s.sheet, { backgroundColor: t.bg, height: SHEET_MAX_H, paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16 }}>
-              <Text style={[s.sheetTitle, { color: t.text }]}>{isEdit ? 'Edit Transaction' : 'Add Transaction'}</Text>
+              <Text style={[s.sheetTitle, { color: t.text }]}>{isEdit ? 'Edit Transaction' : form.type === 'expense' ? 'Add Expense' : 'Add Transaction'}</Text>
               <View style={{ flex: 1 }} />
               <TouchableOpacity onPress={onClose}><Text style={{ color: t.sub, fontSize: 22 }}>✕</Text></TouchableOpacity>
             </View>
@@ -361,7 +391,7 @@ function TxModal({ visible, form, setForm, onSave, onClose, isDark, isEdit }: {
                   return (
                     <TouchableOpacity key={tp} style={[s.typeBtn, { backgroundColor: active ? col : t.card, borderColor: col }]}
                       onPress={() => setForm({ ...form, type: tp, category: tp === 'income' ? INCOME_TYPES[0] : EXPENSE_TYPES[0] })}>
-                      <Text style={{ color: active ? '#fff' : col, fontWeight: '700' }}>{tp === 'income' ? '📈 Income' : '📉 Expense'}</Text>
+                      <Text style={{ color: active ? '#fff' : col, fontFamily: 'ManropeBold' }}>{tp === 'income' ? '📈 Income' : '📉 Expense'}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -388,7 +418,7 @@ function TxModal({ visible, form, setForm, onSave, onClose, isDark, isEdit }: {
                 multiline placeholder="Optional notes..." placeholderTextColor={t.sub}
               />
               <TouchableOpacity style={[s.saveBtn, { backgroundColor: form.type === 'income' ? '#27ae60' : '#e74c3c' }]} onPress={onSave}>
-                <Text style={s.saveTxt}>{isEdit ? 'Update Transaction' : 'Add Transaction'}</Text>
+                <Text style={s.saveTxt}>{isEdit ? 'Update Transaction' : form.type === 'expense' ? 'Save Expense' : 'Add Transaction'}</Text>
               </TouchableOpacity>
               <View style={{ height: 24 }} />
             </ScrollView>
@@ -420,9 +450,9 @@ function DetailModal({ tx, onClose, onEdit, onDelete, isDark }: {
           </View>
           <View style={[s.detailAmt, { backgroundColor: inc ? '#27ae6015' : '#e74c3c15' }]}>
             <Text style={{ color: t.sub, fontSize: 12 }}>{tx.type.toUpperCase()}</Text>
-            <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 28, fontWeight: '800', marginVertical: 4 }}>{fmt(tx.amount)}</Text>
+            <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 28, fontFamily: 'ManropeExtraBold', marginVertical: 4 }}>{fmt(tx.amount)}</Text>
             <View style={[s.txStatus, { backgroundColor: sc[tx.status] + '20', alignSelf: 'center' }]}>
-              <Text style={{ color: sc[tx.status], fontWeight: '600' }}>{tx.status}</Text>
+              <Text style={{ color: sc[tx.status], fontFamily: 'ManropeSemiBold' }}>{tx.status}</Text>
             </View>
           </View>
           {([['Category', tx.category], ['Venue', tx.venue], ['Date', tx.date], ['Payment', tx.paymentMethod], ['Comments', tx.comments || '—']] as [string,string][]).map(([k, v]) => (
@@ -433,10 +463,10 @@ function DetailModal({ tx, onClose, onEdit, onDelete, isDark }: {
           ))}
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
             <TouchableOpacity style={[s.detailBtn, { backgroundColor: '#f39c12' }]} onPress={onEdit}>
-              <Text style={{ color: '#fff', fontWeight: '600' }}>✏️ Edit</Text>
+              <Text style={{ color: '#fff', fontFamily: 'ManropeSemiBold' }}>✏️ Edit</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[s.detailBtn, { backgroundColor: '#e74c3c' }]} onPress={onDelete}>
-              <Text style={{ color: '#fff', fontWeight: '600' }}>🗑 Delete</Text>
+              <Text style={{ color: '#fff', fontFamily: 'ManropeSemiBold' }}>🗑 Delete</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -452,7 +482,7 @@ const SOURCE_COLORS: Record<string, string> = {
   Decors:    '#9b59b6',
   Employees: '#e67e22',
   Rentals:   '#1abc9c',
-  Manual:    '#6C63FF',
+  Manual:    '#08756F',
 };
 
 // ─── FeedRow ──────────────────────────────────────────────────────────────────
@@ -465,29 +495,29 @@ function FeedRow({ item, isDark }: { item: FeedItem; isDark: boolean }) {
     <View style={[s.txRow, { backgroundColor: t.card, borderColor: t.border }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
         <View style={[s.txBadge, { backgroundColor: srcColor + '20' }]}>
-          <Text style={{ color: srcColor, fontSize: 10, fontWeight: '700' }}>{item.source.toUpperCase()}</Text>
+          <Text style={{ color: srcColor, fontSize: 10, fontFamily: 'ManropeBold' }}>{item.source.toUpperCase()}</Text>
         </View>
         <View style={[s.txBadge, { backgroundColor: inc ? '#27ae6020' : '#e74c3c20', marginLeft: 4 }]}>
-          <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 10, fontWeight: '700' }}>{inc ? '+INC' : '-EXP'}</Text>
+          <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 10, fontFamily: 'ManropeBold' }}>{inc ? '+INC' : '-EXP'}</Text>
         </View>
         <Text style={[s.txCat, { color: t.text, marginLeft: 6 }]} numberOfLines={1}>{item.category}</Text>
         <View style={{ flex: 1 }} />
-        <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 14, fontWeight: '800' }}>
+        <Text style={{ color: inc ? '#27ae60' : '#e74c3c', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>
           {inc ? '+' : '-'}{fmt(item.amount)}
         </Text>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2, marginBottom: 4 }}>
-        {!!item.reference && <Text style={{ color: t.text, fontSize: 12, fontWeight: '600' }}>{item.reference}</Text>}
+        {!!item.reference && <Text style={{ color: t.text, fontSize: 12, fontFamily: 'ManropeSemiBold' }}>{item.reference}</Text>}
         {!!item.reference && <Text style={{ color: t.border }}> • </Text>}
         {!!item.venue && <Text style={{ color: t.sub, fontSize: 11 }} numberOfLines={1}>{item.venue}</Text>}
         {!!item.venue && <Text style={{ color: t.border }}> • </Text>}
-        <Text style={{ color: t.sub, fontSize: 11 }}>📅 {item.eventDate || item.date}</Text>
+        <Text style={{ color: t.sub, fontSize: 11 }}>📅 {item.eventDate || item.date} {item.time}</Text>
         {item.eventDate && item.eventDate !== item.date && (
           <Text style={{ color: t.sub, fontSize: 10 }}> (paid {item.date})</Text>
         )}
         <View style={{ flex: 1 }} />
         <View style={[s.txStatus, { backgroundColor: (sc[item.status] ?? '#888') + '20' }]}>
-          <Text style={{ color: sc[item.status] ?? '#888', fontSize: 10, fontWeight: '600' }}>
+          <Text style={{ color: sc[item.status] ?? '#888', fontSize: 10, fontFamily: 'ManropeSemiBold' }}>
             {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
           </Text>
         </View>
@@ -516,18 +546,18 @@ function SortModal({ visible, current, onSelect, onClose, isDark }: {
           <ScrollView showsVerticalScrollIndicator={false}>
             {groups.map(grp => (
               <View key={grp} style={{ marginBottom: 12 }}>
-                <Text style={{ color: t.sub, fontSize: 11, fontWeight: '700', marginBottom: 6, letterSpacing: 0.8 }}>{grp.toUpperCase()}</Text>
+                <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 6, letterSpacing: 0.8 }}>{grp.toUpperCase()}</Text>
                 {SORT_OPTIONS.filter(o => o.group === grp).map(opt => {
                   const active = current === opt.key;
                   return (
                     <TouchableOpacity
                       key={opt.key}
-                      style={[s.sortRow, { borderColor: active ? '#6C63FF40' : t.border, backgroundColor: active ? '#6C63FF12' : 'transparent' }]}
+                      style={[s.sortRow, { borderColor: active ? '#08756F40' : t.border, backgroundColor: active ? '#08756F12' : 'transparent' }]}
                       onPress={() => { onSelect(opt.key); onClose(); }}
                     >
                       <Text style={{ fontSize: 17, marginRight: 12 }}>{opt.icon}</Text>
-                      <Text style={{ color: active ? '#6C63FF' : t.text, fontWeight: active ? '700' : '400', fontSize: 14, flex: 1 }}>{opt.label}</Text>
-                      {active && <Text style={{ color: '#6C63FF', fontSize: 16 }}>✓</Text>}
+                      <Text style={{ color: active ? '#08756F' : t.text, fontWeight: active ? '700' : '400', fontSize: 14, flex: 1 }}>{opt.label}</Text>
+                      {active && <Text style={{ color: '#08756F', fontSize: 16 }}>✓</Text>}
                     </TouchableOpacity>
                   );
                 })}
@@ -547,12 +577,12 @@ function KpiTile({ label, amount, sub, color, isDark }: {
 }) {
   const t = isDark ? dark : light;
   return (
-    <View style={{ width: (W - 44) / 2, backgroundColor: t.card, borderRadius: 16, padding: 16, borderWidth: 1.5, borderColor: color + '35' }}>
+    <View style={{ flexBasis: '45%', flexGrow: 1, backgroundColor: t.card, borderRadius: 16, padding: 16, borderWidth: 1.5, borderColor: color + '35' }}>
       <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: color + '18', alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
         <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: color }} />
       </View>
-      <Text style={{ color: t.sub, fontSize: 10, fontWeight: '700', letterSpacing: 0.5, marginBottom: 4 }}>{label.toUpperCase()}</Text>
-      <Text style={{ color, fontSize: 19, fontWeight: '800', letterSpacing: -0.5 }}>{fmt(amount)}</Text>
+      <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.5, marginBottom: 4 }}>{label.toUpperCase()}</Text>
+      <Text style={{ color, fontSize: 19, fontFamily: 'ManropeExtraBold', letterSpacing: -0.5 }}>{fmt(amount)}</Text>
       <Text style={{ color: t.sub, fontSize: 10, marginTop: 5 }} numberOfLines={1}>{sub}</Text>
     </View>
   );
@@ -573,12 +603,12 @@ function SnapRow({ label, sub, inc, exp, net, highlight, isDark }: {
       marginHorizontal: highlight ? -4 : 0, paddingHorizontal: highlight ? 4 : 0,
     }}>
       <View style={{ flex: 2.5 }}>
-        <Text style={{ color: highlight ? '#6C63FF' : t.text, fontSize: 12, fontWeight: highlight ? '800' : '600' }}>{label}</Text>
+        <Text style={{ color: highlight ? '#08756F' : t.text, fontSize: 12, fontWeight: highlight ? '800' : '600' }}>{label}</Text>
         <Text style={{ color: t.sub, fontSize: 10, marginTop: 1 }}>{sub}</Text>
       </View>
-      <Text style={{ flex: 1, color: '#27ae60', fontSize: 12, fontWeight: '600', textAlign: 'right' }}>{fmt(inc)}</Text>
-      <Text style={{ flex: 1, color: '#e74c3c', fontSize: 12, fontWeight: '600', textAlign: 'right' }}>{fmt(exp)}</Text>
-      <Text style={{ flex: 1, color: isPos ? '#6C63FF' : '#e74c3c', fontSize: 12, fontWeight: '800', textAlign: 'right' }}>
+      <Text style={{ flex: 1, color: '#27ae60', fontSize: 12, fontFamily: 'ManropeSemiBold', textAlign: 'right' }}>{fmt(inc)}</Text>
+      <Text style={{ flex: 1, color: '#e74c3c', fontSize: 12, fontFamily: 'ManropeSemiBold', textAlign: 'right' }}>{fmt(exp)}</Text>
+      <Text style={{ flex: 1, color: isPos ? '#08756F' : '#e74c3c', fontSize: 12, fontFamily: 'ManropeExtraBold', textAlign: 'right' }}>
         {isPos ? '+' : '-'}{fmt(Math.abs(net))}
       </Text>
     </View>
@@ -593,9 +623,9 @@ function ProgRow({ item, t, srcColors }: { item: FeedItem; t: typeof light; srcC
       <View style={{ flex: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
           <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, backgroundColor: srcColor + '20' }}>
-            <Text style={{ color: srcColor, fontSize: 9, fontWeight: '700' }}>{item.source.toUpperCase()}</Text>
+            <Text style={{ color: srcColor, fontSize: 9, fontFamily: 'ManropeBold' }}>{item.source.toUpperCase()}</Text>
           </View>
-          <Text style={{ color: t.text, fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>
+          <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeSemiBold', flex: 1 }} numberOfLines={1}>
             {item.reference || item.note || item.category}
           </Text>
         </View>
@@ -607,7 +637,7 @@ function ProgRow({ item, t, srcColors }: { item: FeedItem; t: typeof light; srcC
           <Text style={{ color: t.sub, fontSize: 11, marginTop: 1 }} numberOfLines={1}>{item.note}</Text>
         )}
       </View>
-      <Text style={{ color: '#27ae60', fontSize: 14, fontWeight: '800', marginLeft: 10 }}>{fmt(item.amount)}</Text>
+      <Text style={{ color: '#27ae60', fontSize: 14, fontFamily: 'ManropeExtraBold', marginLeft: 10 }}>{fmt(item.amount)}</Text>
     </View>
   );
 }
@@ -619,6 +649,46 @@ const bkDecor = (b: BookingDoc) => b.decorCost ?? 0;
 const bkNet   = (b: BookingDoc) => bkRev(b) - bkExp(b);
 
 // ─── DebtTab ──────────────────────────────────────────────────────────────────
+function EntryRepayment({ entry, isDark, onSave }: {
+  entry: DebtEntry; isDark: boolean; onSave: (paise: number) => void;
+}) {
+  const [input, setInput] = useState('');
+  const t = isDark ? dark : light;
+  const due = pendingPaise(entry);
+  const payment = repaymentPaise(input, due / 100);
+  const invalid = input !== '' && !payment;
+  const warning = isDark ? '#FFACAF' : '#B33636';
+  return (
+    <View style={{ marginTop: 5, paddingRight: 8, gap: 6 }}>
+      <Text style={{ color: t.sub, fontSize: 12, fontFamily: 'ManropeSemiBold' }}>
+        Cleared {fmt((Math.round(entry.amount * 100) - due) / 100)}
+      </Text>
+      <Text style={{ color: due ? warning : isDark ? '#62E4CD' : '#08756F', fontSize: 13, fontFamily: 'ManropeBold' }}>
+        Pending {fmt(due / 100)}
+      </Text>
+      {due > 0 && (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, maxWidth: 310 }}>
+            <TextInput style={{ flexGrow: 1, flexBasis: 145, minWidth: 0, backgroundColor: t.bg, color: t.text,
+              borderWidth: 1, borderColor: invalid ? warning : t.border, borderRadius: 9, paddingHorizontal: 10,
+              height: 42, fontFamily: 'Manrope', fontSize: 13 }}
+              accessibilityLabel={`Cleared amount for ${entry.note || entry.date}`}
+              placeholder="Cleared amount (₹)" placeholderTextColor={t.sub}
+              keyboardType="decimal-pad" value={input} onChangeText={setInput} />
+            <TouchableOpacity disabled={!payment} onPress={() => onSave(payment)}
+              style={{ backgroundColor: '#08756F', opacity: payment ? 1 : 0.5, paddingHorizontal: 16,
+                height: 42, borderRadius: 9, justifyContent: 'center' }}>
+              <Text style={{ color: '#fff', fontFamily: 'ManropeBold', fontSize: 13 }}>Save</Text>
+            </TouchableOpacity>
+          </View>
+          {invalid && <Text style={{ color: warning, fontSize: 12 }}>Enter ₹0.01 to {fmt(due / 100)} with up to two decimal places.</Text>}
+          {!!payment && <Text style={{ color: t.text, fontFamily: 'ManropeBold', fontSize: 12 }}>Pending after payment: {fmt((due - payment) / 100)}</Text>}
+        </>
+      )}
+    </View>
+  );
+}
+
 function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
   persons: DebtPerson[];
   setPersons: (p: DebtPerson[]) => void;
@@ -635,8 +705,11 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
   const [entryNote,     setEntryNote]     = useState('');
   const [entryAmt,      setEntryAmt]      = useState('');
 
+  const [repayFor, setRepayFor] = useState<string | null>(null);
+  const [clearedInput, setClearedInput] = useState('');
+
   const totalOwed    = (p: DebtPerson) => p.entries.reduce((s, e) => s + e.amount, 0);
-  const totalPending = (p: DebtPerson) => p.entries.filter(e => !e.returned).reduce((s, e) => s + e.amount, 0);
+  const totalPending = (p: DebtPerson) => p.entries.reduce((sum, entry) => sum + pendingPaise(entry), 0) / 100;
 
   async function update(next: DebtPerson[]) {
     setPersons(next);
@@ -666,6 +739,14 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
       ...p, entries: [...p.entries, { id: uid(), date: entryDate, note: entryNote, amount: amt, returned: false }],
     }));
     setAddEntryFor(null); setEntryDate(TODAY); setEntryNote(''); setEntryAmt('');
+  }
+
+  function recordRepayment(person: DebtPerson) {
+    const amount = repaymentPaise(clearedInput, totalPending(person));
+    if (!amount || tabType !== 'loans' || repayFor !== person.id) return;
+    void update(persons.map(p => p.id === person.id ? applyRepayment(p, amount) : p));
+    setRepayFor(null);
+    setClearedInput('');
   }
 
   async function toggleReturned(pid: string, eid: string) {
@@ -698,13 +779,13 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
           backgroundColor: accentColor + '12', borderColor: accentColor + '40' }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <View>
-              <Text style={{ color: t.sub, fontSize: 10, fontWeight: '700', marginBottom: 3 }}>{persons.length} {typeLabel.toUpperCase()}S</Text>
-              <Text style={{ color: t.text, fontSize: 17, fontWeight: '800' }}>{fmt(grandTotal)}</Text>
+              <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', marginBottom: 3 }}>{persons.length} {typeLabel.toUpperCase()}S</Text>
+              <Text style={{ color: t.text, fontSize: 17, fontFamily: 'ManropeExtraBold' }}>{fmt(grandTotal)}</Text>
               <Text style={{ color: t.sub, fontSize: 11, marginTop: 2 }}>Total</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ color: t.sub, fontSize: 10, fontWeight: '700', marginBottom: 3 }}>PENDING</Text>
-              <Text style={{ color: accentColor, fontSize: 17, fontWeight: '800' }}>{fmt(grandPending)}</Text>
+              <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', marginBottom: 3 }}>PENDING</Text>
+              <Text style={{ color: accentColor, fontSize: 17, fontFamily: 'ManropeExtraBold' }}>{fmt(grandPending)}</Text>
               <Text style={{ color: '#27ae60', fontSize: 11, marginTop: 2 }}>Returned {fmt(grandTotal - grandPending)}</Text>
             </View>
           </View>
@@ -714,16 +795,16 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
       {/* Add person button */}
       <View style={{ paddingHorizontal: 16, marginBottom: 12 }}>
         <TouchableOpacity
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#6C63FF', borderRadius: 12, padding: 13 }}
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#08756F', borderRadius: 12, padding: 13 }}
           onPress={() => setShowAddPerson(true)}>
-          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>+ Add {typeLabel}</Text>
+          <Text style={{ color: '#fff', fontFamily: 'ManropeBold', fontSize: 14 }}>+ Add {typeLabel}</Text>
         </TouchableOpacity>
       </View>
 
       {/* Add person inline form */}
       {showAddPerson && (
         <View style={[s.chartCard, { backgroundColor: t.card, borderColor: '#6C63FF50', marginBottom: 12 }]}>
-          <Text style={{ color: t.sub, fontSize: 11, fontWeight: '700', marginBottom: 8 }}>{typeLabel.toUpperCase()} NAME</Text>
+          <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 8 }}>{typeLabel.toUpperCase()} NAME</Text>
           <TextInput
             style={[s.input, { backgroundColor: t.bg, borderColor: t.border, color: t.text }]}
             value={newPersonName} onChangeText={setNewPersonName}
@@ -731,8 +812,8 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
             autoFocus onSubmitEditing={addPerson}
           />
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TouchableOpacity style={{ flex: 1, padding: 11, borderRadius: 10, backgroundColor: '#6C63FF', alignItems: 'center' }} onPress={addPerson}>
-              <Text style={{ color: '#fff', fontWeight: '700' }}>Add</Text>
+            <TouchableOpacity style={{ flex: 1, padding: 11, borderRadius: 10, backgroundColor: '#08756F', alignItems: 'center' }} onPress={addPerson}>
+              <Text style={{ color: '#fff', fontFamily: 'ManropeBold' }}>Add</Text>
             </TouchableOpacity>
             <TouchableOpacity style={{ flex: 1, padding: 11, borderRadius: 10, backgroundColor: t.bg, borderWidth: 1, borderColor: t.border, alignItems: 'center' }}
               onPress={() => { setShowAddPerson(false); setNewPersonName(''); }}>
@@ -746,7 +827,7 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
       {persons.length === 0 && !showAddPerson && (
         <View style={{ alignItems: 'center', paddingVertical: 56 }}>
           <Text style={{ fontSize: 52, marginBottom: 14 }}>{tabType === 'debt' ? '📋' : '💳'}</Text>
-          <Text style={{ color: t.text, fontSize: 16, fontWeight: '700', marginBottom: 6 }}>
+          <Text style={{ color: t.text, fontSize: 16, fontFamily: 'ManropeBold', marginBottom: 6 }}>
             No {tabType === 'debt' ? 'debtors' : 'loans'} yet
           </Text>
           <Text style={{ color: t.sub, fontSize: 13, textAlign: 'center', paddingHorizontal: 32 }}>
@@ -762,28 +843,35 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
         const total     = totalOwed(person);
         const pending   = totalPending(person);
         const returned  = total - pending;
+        const repaying = repayFor === person.id;
+        const payment = repaying ? repaymentPaise(clearedInput, pending) : 0;
 
         return (
           <View key={person.id} style={[s.chartCard, { padding: 0, overflow: 'hidden', marginBottom: 12, backgroundColor: t.card, borderColor: t.border }]}>
             {/* Person header row */}
             <TouchableOpacity style={{ padding: 14 }} onPress={() => toggleExpand(person.id)}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#6C63FF20', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#08756F20', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
                   <Text style={{ fontSize: 20 }}>👤</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: t.text, fontSize: 15, fontWeight: '700' }}>{person.name}</Text>
-                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 3, flexWrap: 'wrap' }}>
-                    <Text style={{ color: t.sub, fontSize: 11 }}>{person.entries.length} entries</Text>
-                    <Text style={{ color: '#6C63FF', fontSize: 11, fontWeight: '700' }}>Total {fmt(total)}</Text>
-                    <Text style={{ color: pending > 0 ? '#e74c3c' : '#27ae60', fontSize: 11, fontWeight: '700' }}>Pending {fmt(pending)}</Text>
-                    {returned > 0 && <Text style={{ color: '#27ae60', fontSize: 11, fontWeight: '700' }}>Returned {fmt(returned)}</Text>}
-                  </View>
+                  <Text style={{ color: t.text, fontSize: 15, fontFamily: 'ManropeBold' }}>{person.name}</Text>
+                  <Text style={{ color: t.sub, fontSize: 12, marginTop: 3 }}>{person.entries.length} entries · Cleared {fmt(returned)}</Text>
                 </View>
                 <TouchableOpacity onPress={() => deletePerson(person.id)} style={{ padding: 8 }}>
                   <Text style={{ fontSize: 18 }}>🗑️</Text>
                 </TouchableOpacity>
-                <Text style={{ color: '#6C63FF', fontSize: 16, marginLeft: 4 }}>{isOpen ? '▲' : '▼'}</Text>
+                <Text style={{ color: '#08756F', fontSize: 16, marginLeft: 4 }}>{isOpen ? '▲' : '▼'}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12, backgroundColor: t.bg, padding: 12, borderRadius: 12 }}>
+                <View style={{ flexGrow: 1, flexBasis: 110 }}>
+                  <Text style={{ color: t.sub, fontSize: 12, fontFamily: 'ManropeSemiBold' }}>{tabType === 'debt' ? 'Total debt taken' : 'Total loans given'}</Text>
+                  <Text style={{ color: t.text, fontSize: 17, fontFamily: 'ManropeExtraBold' }}>{fmt(total)}</Text>
+                </View>
+                <View style={{ flexGrow: 1, flexBasis: 110 }}>
+                  <Text style={{ color: t.sub, fontSize: 12, fontFamily: 'ManropeSemiBold' }}>Pending amount</Text>
+                  <Text style={{ color: pending ? (isDark ? '#FFACAF' : '#B33636') : (isDark ? '#62E4CD' : '#08756F'), fontSize: 17, fontFamily: 'ManropeExtraBold' }}>{fmt(pending)}</Text>
+                </View>
               </View>
             </TouchableOpacity>
 
@@ -793,17 +881,51 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
                 <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 }}>
                   <TouchableOpacity
                     style={{ alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1,
-                      backgroundColor: isAdding ? t.bg : '#6C63FF15', borderColor: isAdding ? t.border : '#6C63FF40' }}
+                      backgroundColor: isAdding ? t.bg : '#08756F15', borderColor: isAdding ? t.border : '#08756F40' }}
                     onPress={() => { if (isAdding) setAddEntryFor(null); else { setAddEntryFor(person.id); setEntryDate(TODAY); setEntryNote(''); setEntryAmt(''); } }}>
-                    <Text style={{ color: isAdding ? t.sub : '#6C63FF', fontWeight: '700', fontSize: 13 }}>{isAdding ? '✕ Cancel' : '+ Add Entry'}</Text>
+                    <Text style={{ color: isAdding ? t.sub : '#08756F', fontFamily: 'ManropeBold', fontSize: 13 }}>{isAdding ? '✕ Cancel' : '+ Add Entry'}</Text>
                   </TouchableOpacity>
                 </View>
+
+                {tabType === 'loans' && pending > 0 && (
+                  <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+                    <TouchableOpacity
+                      onPress={() => { setClearedInput(''); setRepayFor(repaying ? null : person.id); }}
+                      style={{ backgroundColor: repaying ? t.bg : '#08756F', borderRadius: 10, padding: 12, alignItems: 'center' }}>
+                      <Text style={{ color: repaying ? t.text : '#fff', fontFamily: 'ManropeBold' }}>
+                        {repaying ? 'Cancel repayment' : 'Record repayment'}
+                      </Text>
+                    </TouchableOpacity>
+                    {repaying && (
+                      <View style={{ marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: t.bg }}>
+                        <Text style={{ color: t.text, fontFamily: 'ManropeBold', marginBottom: 6 }}>Cleared amount (₹)</Text>
+                        <TextInput accessibilityLabel="Cleared amount in rupees" keyboardType="decimal-pad"
+                          value={clearedInput} onChangeText={setClearedInput} placeholder="0.00" placeholderTextColor={t.sub}
+                          style={[s.input, { backgroundColor: t.card, borderColor: t.border, color: t.text }]} />
+                        {clearedInput !== '' && !payment && (
+                          <Text style={{ color: isDark ? '#FFACAF' : '#B33636', marginBottom: 8 }}>
+                            Enter ₹0.01 to {fmt(pending)} with up to two decimal places.
+                          </Text>
+                        )}
+                        <Text style={{ color: t.sub, fontSize: 12 }}>Current pending: {fmt(pending)}</Text>
+                        <Text style={{ color: t.text, fontFamily: 'ManropeBold', fontSize: 16, marginVertical: 6 }}>
+                          Pending after payment: {fmt((Math.round(pending * 100) - payment) / 100)}
+                        </Text>
+                        <Text style={{ color: t.sub, fontSize: 12 }}>Payments clear the oldest entries first.</Text>
+                        <TouchableOpacity disabled={!payment} onPress={() => recordRepayment(person)}
+                          style={{ backgroundColor: '#08756F', opacity: payment ? 1 : 0.5, borderRadius: 10, padding: 12, marginTop: 12, alignItems: 'center' }}>
+                          <Text style={{ color: '#fff', fontFamily: 'ManropeBold' }}>Save repayment</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                )}
 
                 {/* Add entry form */}
                 {isAdding && (
                   <View style={{ paddingHorizontal: 14, paddingBottom: 14 }}>
                     <View style={{ backgroundColor: t.bg, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: t.border }}>
-                      <Text style={{ color: t.sub, fontSize: 11, fontWeight: '700', marginBottom: 6 }}>DATE</Text>
+                      <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 6 }}>DATE</Text>
                       {Platform.OS === 'web' ? (
                         <View style={{ marginBottom: 12 }}>
                           <input type="date" value={entryDate} onChange={e => setEntryDate((e.target as HTMLInputElement).value)}
@@ -813,14 +935,14 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
                         <TextInput style={[s.input, { backgroundColor: t.card, borderColor: t.border, color: t.text }]}
                           value={entryDate} onChangeText={setEntryDate} placeholder="YYYY-MM-DD" placeholderTextColor={t.sub} />
                       )}
-                      <Text style={{ color: t.sub, fontSize: 11, fontWeight: '700', marginBottom: 6 }}>NOTE / DESCRIPTION</Text>
+                      <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 6 }}>NOTE / DESCRIPTION</Text>
                       <TextInput style={[s.input, { backgroundColor: t.card, borderColor: t.border, color: t.text }]}
                         value={entryNote} onChangeText={setEntryNote} placeholder="What is this for?" placeholderTextColor={t.sub} />
-                      <Text style={{ color: t.sub, fontSize: 11, fontWeight: '700', marginBottom: 6 }}>AMOUNT (₹)</Text>
+                      <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 6 }}>AMOUNT (₹)</Text>
                       <TextInput style={[s.input, { backgroundColor: t.card, borderColor: t.border, color: t.text }]}
                         value={entryAmt} onChangeText={setEntryAmt} keyboardType="numeric" placeholder="0" placeholderTextColor={t.sub} />
-                      <TouchableOpacity style={{ backgroundColor: '#6C63FF', borderRadius: 10, padding: 12, alignItems: 'center', marginTop: 4 }} onPress={() => addEntry(person.id)}>
-                        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Save Entry</Text>
+                      <TouchableOpacity style={{ backgroundColor: '#08756F', borderRadius: 10, padding: 12, alignItems: 'center', marginTop: 4 }} onPress={() => addEntry(person.id)}>
+                        <Text style={{ color: '#fff', fontFamily: 'ManropeBold', fontSize: 14 }}>Save Entry</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -841,11 +963,17 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: t.sub, fontSize: 10, marginBottom: 2 }}>📅 {entry.date}</Text>
                       {!!entry.note && (
-                        <Text style={{ color: t.text, fontSize: 13, fontWeight: '500', marginBottom: 2 }} numberOfLines={1}>{entry.note}</Text>
+                        <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeSemiBold', marginBottom: 2 }} numberOfLines={1}>{entry.note}</Text>
                       )}
-                      <Text style={{ color: entry.returned ? '#27ae60' : '#e74c3c', fontSize: 14, fontWeight: '700' }}>
+                      <Text style={{ color: entry.returned ? '#27ae60' : '#e74c3c', fontSize: 14, fontFamily: 'ManropeBold' }}>
                         {fmt(entry.amount)}
                       </Text>
+                      <EntryRepayment key={pendingPaise(entry)} entry={entry} isDark={isDark}
+                        onSave={amount => {
+                          setClearedInput('');
+                          setRepayFor(null);
+                          void update(persons.map(p => p.id === person.id ? applyRepayment(p, amount, entry.id) : p));
+                        }} />
                     </View>
                     {/* Returned checkbox */}
                     <TouchableOpacity onPress={() => toggleReturned(person.id, entry.id)} style={{ alignItems: 'center', marginRight: 14, paddingHorizontal: 4 }}>
@@ -853,10 +981,10 @@ function DebtTab({ persons, setPersons, storageKey, isDark, tabType }: {
                         borderColor: entry.returned ? '#27ae60' : '#e74c3c',
                         backgroundColor: entry.returned ? '#27ae6020' : 'transparent',
                         alignItems: 'center', justifyContent: 'center' }}>
-                        {entry.returned && <Text style={{ fontSize: 13, color: '#27ae60', fontWeight: '900' }}>✓</Text>}
+                        {entry.returned && <Text style={{ fontSize: 13, color: '#27ae60', fontFamily: 'ManropeExtraBold' }}>✓</Text>}
                       </View>
-                      <Text style={{ color: entry.returned ? '#27ae60' : '#e74c3c', fontSize: 9, fontWeight: '700', marginTop: 3 }}>
-                        {entry.returned ? 'RETURNED' : 'PENDING'}
+                      <Text style={{ color: entry.returned ? '#27ae60' : '#e74c3c', fontSize: 9, fontFamily: 'ManropeBold', marginTop: 3 }}>
+                        {entry.returned ? 'RETURNED' : entry.clearedPaise ? 'PARTIAL' : 'PENDING'}
                       </Text>
                     </TouchableOpacity>
                     {/* Delete */}
@@ -880,6 +1008,7 @@ export default function AccountsScreen() {
   const [isDark, setIsDark] = useState(scheme === 'dark');
   const t = isDark ? dark : light;
   const router = useRouter();
+  const { action } = useLocalSearchParams<{ action?: string }>();
 
   const [activeTab, setActiveTab] = useState<'accounts' | 'debt' | 'loans'>('accounts');
   const [debtors,   setDebtors]   = useState<DebtPerson[]>([]);
@@ -949,6 +1078,15 @@ export default function AccountsScreen() {
   }, []);
 
   // Refresh on every tab focus — feed drives the dashboard, txs drives the manual edit list
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android' || activeTab === 'accounts') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setActiveTab('accounts');
+      return true;
+    });
+    return () => back.remove();
+  }, [activeTab]));
+
   useFocusEffect(useCallback(() => { loadTxs(); loadFeed(); }, [loadTxs, loadFeed]));
 
   // Fetch yearly bookings whenever year or venue filter changes
@@ -971,14 +1109,18 @@ export default function AccountsScreen() {
     });
   }
 
-  // ── Manual transactions list (for the editable Manual tab) ────────────────
-  const filtered = useMemo(() => txs.filter(tx => {
+  // Staff payments are sourced from the feed and managed in Staff.
+  const transactions = useMemo<(Transaction | FeedItem)[]>(() => [
+    ...txs,
+    ...feedItems.filter(item => item.source === 'Employees'),
+  ], [txs, feedItems]);
+  const filtered = useMemo(() => transactions.filter(tx => {
     const pOk = isInPeriod(tx.date, period, refDate);
     const vOk = venue === 'All Venues' || tx.venue === venue;
     const tOk = typeF === 'All' || (typeF === 'Income' ? tx.type === 'income' : tx.type === 'expense');
-    const sOk = !search || [tx.category, tx.venue, tx.comments].some(f => f.toLowerCase().includes(search.toLowerCase()));
+    const sOk = !search || [tx.category, tx.venue, ...('source' in tx ? [tx.reference, tx.note] : [tx.comments])].some(f => f.toLowerCase().includes(search.toLowerCase()));
     return pOk && vOk && tOk && sOk;
-  }), [txs, period, refDate, venue, typeF, search]);
+  }), [transactions, period, refDate, venue, typeF, search]);
 
   const ML_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
@@ -1058,6 +1200,17 @@ export default function AccountsScreen() {
     net:      yBookings.reduce((s, b) => s + bkNet(b), 0),
   }), [yBookings]);
 
+  useEffect(() => {
+    if (action !== 'addExpense') return;
+    router.setParams({ action: undefined });
+    setActiveTab('accounts');
+    setViewMode('manual');
+    setForm({ ...emptyForm(), type: 'expense', category: EXPENSE_TYPES[0] });
+    setIsEdit(false);
+    setEditTx(null);
+    setShowAdd(true);
+  }, [action, router]);
+
   function openAdd() { setForm(emptyForm()); setIsEdit(false); setEditTx(null); setShowAdd(true); }
   function openEdit(tx: Transaction) { setForm({ ...tx, amount: String(tx.amount) }); setIsEdit(true); setEditTx(tx); setShowAdd(true); }
 
@@ -1078,6 +1231,7 @@ export default function AccountsScreen() {
         setTxs(prev => [{ ...created, id: created._id }, ...prev]);
       }
       setShowAdd(false); setEditTx(null);
+      void loadFeed();
     } catch (e: any) {
       Alert.alert('Error', e.message);
     }
@@ -1115,9 +1269,10 @@ export default function AccountsScreen() {
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
+    const stamp = (tx: typeof arr[number]) => tx.date + ('time' in tx ? tx.time || '' : '');
     switch (sortKey) {
-      case 'date-desc':    return arr.sort((a, b) => b.date.localeCompare(a.date));
-      case 'date-asc':     return arr.sort((a, b) => a.date.localeCompare(b.date));
+      case 'date-desc':    return arr.sort((a, b) => stamp(b).localeCompare(stamp(a)));
+      case 'date-asc':     return arr.sort((a, b) => stamp(a).localeCompare(stamp(b)));
       case 'amount-desc':  return arr.sort((a, b) => b.amount - a.amount);
       case 'amount-asc':   return arr.sort((a, b) => a.amount - b.amount);
       case 'venue-az':     return arr.sort((a, b) => a.venue.localeCompare(b.venue));
@@ -1137,12 +1292,12 @@ export default function AccountsScreen() {
       <View style={[s.header, { backgroundColor: t.card, borderBottomColor: t.border }]}>
         <Text style={[s.headerTitle, { color: t.text }]}>Accounts</Text>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <TouchableOpacity style={[s.iconBtn, { backgroundColor: isDark ? '#ffffff15' : '#6C63FF15' }]} onPress={() => setIsDark(!isDark)}>
+          <TouchableOpacity style={[s.iconBtn, { backgroundColor: isDark ? '#ffffff15' : '#08756F15' }]} onPress={() => setIsDark(!isDark)}>
             <Text>{isDark ? '☀️' : '🌙'}</Text>
           </TouchableOpacity>
           {activeTab === 'accounts' && (
-            <TouchableOpacity style={[s.addBtn, { backgroundColor: '#6C63FF' }]} onPress={openAdd}>
-              <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>+ Add</Text>
+            <TouchableOpacity style={[s.addBtn, { backgroundColor: '#08756F' }]} onPress={openAdd}>
+              <Text style={{ color: '#fff', fontFamily: 'ManropeBold', fontSize: 13 }}>+ Add</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -1155,7 +1310,7 @@ export default function AccountsScreen() {
           const active = activeTab === tab;
           return (
             <TouchableOpacity key={tab}
-              style={[s.typeChip, { backgroundColor: active ? '#6C63FF' : t.bg, borderColor: active ? '#6C63FF' : t.border }]}
+              style={[s.typeChip, { backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border }]}
               onPress={() => setActiveTab(tab)}>
               <Text style={{ color: active ? '#fff' : t.text, fontWeight: active ? '700' : '500', fontSize: 12 }}>{labels[tab]}</Text>
             </TouchableOpacity>
@@ -1165,8 +1320,8 @@ export default function AccountsScreen() {
 
       <View style={{ flex: 1 }}>
       {activeTab !== 'accounts' ? (
-        <ScrollView contentContainerStyle={{ paddingVertical: 16, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
-          <DebtTab
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingVertical: 16, paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+          <DebtTab key={activeTab}
             persons={activeTab === 'debt' ? debtors : lenders}
             setPersons={activeTab === 'debt' ? setDebtors : setLenders}
             storageKey={activeTab === 'debt' ? 'a1_debtors' : 'a1_loans'}
@@ -1187,28 +1342,28 @@ export default function AccountsScreen() {
 
         {/* Year + Venue selectors */}
         <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={{ color: t.sub, fontSize: 10, fontWeight: '700', letterSpacing: 0.6, marginBottom: 8 }}>SELECT YEAR</Text>
+          <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.6, marginBottom: 8 }}>SELECT YEAR</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
             {yearPickerList().map(y => {
               const active = yYear === y.year;
               return (
                 <TouchableOpacity key={y.year}
-                  style={[s.chip, { backgroundColor: active ? '#6C63FF' : t.bg, borderColor: active ? '#6C63FF' : t.border, paddingHorizontal: 18, marginRight: 8 }]}
+                  style={[s.chip, { backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border, paddingHorizontal: 18, marginRight: 8 }]}
                   onPress={() => setYYear(y.year)}>
                   <Text style={{ color: active ? '#fff' : t.sub, fontWeight: active ? '800' : '500', fontSize: 14 }}>{y.year}</Text>
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
-          <Text style={{ color: t.sub, fontSize: 10, fontWeight: '700', letterSpacing: 0.6, marginBottom: 8 }}>VENUE FILTER</Text>
+          <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.6, marginBottom: 8 }}>VENUE FILTER</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             {['All Venues', ...VENUES].map(v => {
               const active = yVenue === v;
               return (
                 <TouchableOpacity key={v}
-                  style={[s.venueChip, { backgroundColor: active ? '#6C63FF20' : 'transparent', borderColor: active ? '#6C63FF' : t.border, marginRight: 6 }]}
+                  style={[s.venueChip, { backgroundColor: active ? '#08756F20' : 'transparent', borderColor: active ? '#08756F' : t.border, marginRight: 6 }]}
                   onPress={() => setYVenue(v)}>
-                  <Text style={{ color: active ? '#6C63FF' : t.sub, fontSize: 11, fontWeight: active ? '700' : '400' }}>{v}</Text>
+                  <Text style={{ color: active ? '#08756F' : t.sub, fontSize: 11, fontWeight: active ? '700' : '400' }}>{v}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -1217,8 +1372,8 @@ export default function AccountsScreen() {
 
         {/* Year summary banner */}
         {!yLoading && (
-          <View style={[s.chartCard, { backgroundColor: '#6C63FF', borderColor: '#6C63FF', paddingVertical: 18 }]}>
-            <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, fontWeight: '700', marginBottom: 10 }}>
+          <View style={[s.chartCard, { backgroundColor: '#08756F', borderColor: '#08756F', paddingVertical: 18 }]}>
+            <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 10 }}>
               {yYear}  ·  {yVenue !== 'All Venues' ? yVenue : 'All Venues'}
             </Text>
             <View style={{ flexDirection: 'row', gap: 0 }}>
@@ -1229,8 +1384,8 @@ export default function AccountsScreen() {
                 { label: 'NET PROFIT', val: fmt(yTotal.net)             },
               ].map((item, i) => (
                 <View key={i} style={{ flex: 1, alignItems: 'center', borderLeftWidth: i > 0 ? 1 : 0, borderLeftColor: 'rgba(255,255,255,0.2)' }}>
-                  <Text style={{ color: 'rgba(255,255,255,0.65)', fontSize: 9, fontWeight: '700', marginBottom: 4 }}>{item.label}</Text>
-                  <Text style={{ color: '#fff', fontSize: 14, fontWeight: '800' }}>{item.val}</Text>
+                  <Text style={{ color: 'rgba(255,255,255,0.65)', fontSize: 9, fontFamily: 'ManropeBold', marginBottom: 4 }}>{item.label}</Text>
+                  <Text style={{ color: '#fff', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>{item.val}</Text>
                 </View>
               ))}
             </View>
@@ -1240,7 +1395,7 @@ export default function AccountsScreen() {
         {/* Monthly accordion rows */}
         {yLoading ? (
           <View style={{ alignItems: 'center', paddingVertical: 32 }}>
-            <ActivityIndicator color="#6C63FF" size="large" />
+            <ActivityIndicator color="#08756F" size="large" />
             <Text style={{ color: t.sub, marginTop: 12, fontSize: 13 }}>Loading {yYear} data…</Text>
           </View>
         ) : monthData.map(m => {
@@ -1257,7 +1412,7 @@ export default function AccountsScreen() {
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   {/* Month colour dot */}
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: hasData ? '#6C63FF' : t.sub, marginRight: 10 }} />
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: hasData ? '#08756F' : t.sub, marginRight: 10 }} />
 
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: hasData ? t.text : t.sub, fontSize: 14, fontWeight: hasData ? '700' : '500', marginBottom: 5 }}>
@@ -1265,18 +1420,18 @@ export default function AccountsScreen() {
                     </Text>
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                       <Text style={{ color: t.sub, fontSize: 11 }}>
-                        <Text style={{ color: t.text, fontWeight: '700' }}>{m.count}</Text> bookings
+                        <Text style={{ color: t.text, fontFamily: 'ManropeBold' }}>{m.count}</Text> bookings
                       </Text>
-                      <Text style={{ color: '#27ae60', fontSize: 11, fontWeight: '600' }}>↑ {fmt(m.revenue)}</Text>
-                      <Text style={{ color: '#e74c3c', fontSize: 11, fontWeight: '600' }}>↓ {fmt(m.expenses)}</Text>
-                      <Text style={{ color: m.net >= 0 ? '#6C63FF' : '#e74c3c', fontSize: 11, fontWeight: '800' }}>
+                      <Text style={{ color: '#27ae60', fontSize: 11, fontFamily: 'ManropeSemiBold' }}>↑ {fmt(m.revenue)}</Text>
+                      <Text style={{ color: '#e74c3c', fontSize: 11, fontFamily: 'ManropeSemiBold' }}>↓ {fmt(m.expenses)}</Text>
+                      <Text style={{ color: m.net >= 0 ? '#08756F' : '#e74c3c', fontSize: 11, fontFamily: 'ManropeExtraBold' }}>
                         Net {m.net >= 0 ? '+' : ''}{fmt(m.net)}
                       </Text>
                     </View>
                   </View>
 
                   {hasData ? (
-                    <Text style={{ color: '#6C63FF', fontSize: 16, marginLeft: 8 }}>{isOpen ? '▲' : '▼'}</Text>
+                    <Text style={{ color: '#08756F', fontSize: 16, marginLeft: 8 }}>{isOpen ? '▲' : '▼'}</Text>
                   ) : (
                     <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: t.border }}>
                       <Text style={{ color: t.sub, fontSize: 10 }}>No bookings</Text>
@@ -1291,11 +1446,11 @@ export default function AccountsScreen() {
 
                   {/* Column headers */}
                   <View style={{ flexDirection: 'row', paddingHorizontal: 14, paddingVertical: 8, backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)' }}>
-                    <Text style={{ flex: 2.5, color: t.sub, fontSize: 9, fontWeight: '700', letterSpacing: 0.4 }}>CUSTOMER / EVENT</Text>
-                    <Text style={{ flex: 1, color: '#27ae60', fontSize: 9, fontWeight: '700', textAlign: 'right' }}>REVENUE</Text>
-                    <Text style={{ flex: 1, color: '#e74c3c', fontSize: 9, fontWeight: '700', textAlign: 'right' }}>EXPENSES</Text>
-                    <Text style={{ flex: 1, color: '#9b59b6', fontSize: 9, fontWeight: '700', textAlign: 'right' }}>DECOR</Text>
-                    <Text style={{ flex: 1, color: '#6C63FF', fontSize: 9, fontWeight: '700', textAlign: 'right' }}>NET</Text>
+                    <Text style={{ flex: 2.5, color: t.sub, fontSize: 9, fontFamily: 'ManropeBold', letterSpacing: 0.4 }}>CUSTOMER / EVENT</Text>
+                    <Text style={{ flex: 1, color: '#27ae60', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>REVENUE</Text>
+                    <Text style={{ flex: 1, color: '#e74c3c', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>EXPENSES</Text>
+                    <Text style={{ flex: 1, color: '#9b59b6', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>DECOR</Text>
+                    <Text style={{ flex: 1, color: '#08756F', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>NET</Text>
                   </View>
 
                   {/* Booking rows */}
@@ -1319,7 +1474,7 @@ export default function AccountsScreen() {
                           }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                             <View style={{ flex: 2.5 }}>
-                              <Text style={{ color: t.text, fontSize: 12, fontWeight: '700' }} numberOfLines={1}>
+                              <Text style={{ color: t.text, fontSize: 12, fontFamily: 'ManropeBold' }} numberOfLines={1}>
                                 {b.client || '—'}
                               </Text>
                               <Text style={{ color: t.sub, fontSize: 10, marginTop: 2 }}>
@@ -1329,12 +1484,12 @@ export default function AccountsScreen() {
                                 <Text style={{ color: t.sub, fontSize: 10 }} numberOfLines={1}>{b.eventName}</Text>
                               )}
                             </View>
-                            <Text style={{ flex: 1, color: '#27ae60', fontSize: 12, fontWeight: '700', textAlign: 'right' }}>{fmt(rev)}</Text>
-                            <Text style={{ flex: 1, color: '#e74c3c', fontSize: 12, fontWeight: '700', textAlign: 'right' }}>{fmt(xp)}</Text>
-                            <Text style={{ flex: 1, color: decor > 0 ? '#9b59b6' : t.sub, fontSize: 12, fontWeight: '700', textAlign: 'right' }}>
+                            <Text style={{ flex: 1, color: '#27ae60', fontSize: 12, fontFamily: 'ManropeBold', textAlign: 'right' }}>{fmt(rev)}</Text>
+                            <Text style={{ flex: 1, color: '#e74c3c', fontSize: 12, fontFamily: 'ManropeBold', textAlign: 'right' }}>{fmt(xp)}</Text>
+                            <Text style={{ flex: 1, color: decor > 0 ? '#9b59b6' : t.sub, fontSize: 12, fontFamily: 'ManropeBold', textAlign: 'right' }}>
                               {decor > 0 ? fmt(decor) : '—'}
                             </Text>
-                            <Text style={{ flex: 1, color: net >= 0 ? '#6C63FF' : '#e74c3c', fontSize: 12, fontWeight: '800', textAlign: 'right' }}>
+                            <Text style={{ flex: 1, color: net >= 0 ? '#08756F' : '#e74c3c', fontSize: 12, fontFamily: 'ManropeExtraBold', textAlign: 'right' }}>
                               {net >= 0 ? '+' : ''}{fmt(net)}
                             </Text>
                             <Text style={{ color: t.sub, fontSize: 13, marginLeft: 6 }}>›</Text>
@@ -1345,18 +1500,18 @@ export default function AccountsScreen() {
 
                   {/* Monthly totals footer */}
                   <View style={{ paddingHorizontal: 14, paddingVertical: 14, backgroundColor: isDark ? 'rgba(108,99,255,0.12)' : 'rgba(108,99,255,0.07)' }}>
-                    <Text style={{ color: '#6C63FF', fontSize: 11, fontWeight: '800', marginBottom: 10 }}>
+                    <Text style={{ color: '#08756F', fontSize: 11, fontFamily: 'ManropeExtraBold', marginBottom: 10 }}>
                       Monthly Totals — {m.label}
                     </Text>
                     <View style={{ flexDirection: 'row', gap: 0 }}>
                       {[
                         { label: 'REVENUE',    val: fmt(m.revenue),  color: '#27ae60' },
                         { label: 'EXPENSES',   val: fmt(m.expenses), color: '#e74c3c' },
-                        { label: 'NET PROFIT', val: `${m.net >= 0 ? '+' : ''}${fmt(m.net)}`, color: m.net >= 0 ? '#6C63FF' : '#e74c3c' },
+                        { label: 'NET PROFIT', val: `${m.net >= 0 ? '+' : ''}${fmt(m.net)}`, color: m.net >= 0 ? '#08756F' : '#e74c3c' },
                       ].map((item, i) => (
                         <View key={i} style={{ flex: 1, alignItems: i === 0 ? 'flex-start' : i === 2 ? 'flex-end' : 'center' }}>
-                          <Text style={{ color: t.sub, fontSize: 9, fontWeight: '700', marginBottom: 3 }}>{item.label}</Text>
-                          <Text style={{ color: item.color, fontSize: 15, fontWeight: '800' }}>{item.val}</Text>
+                          <Text style={{ color: t.sub, fontSize: 9, fontFamily: 'ManropeBold', marginBottom: 3 }}>{item.label}</Text>
+                          <Text style={{ color: item.color, fontSize: 15, fontFamily: 'ManropeExtraBold' }}>{item.val}</Text>
                         </View>
                       ))}
                     </View>
@@ -1381,7 +1536,7 @@ export default function AccountsScreen() {
               const active = nePeriod === p;
               return (
                 <TouchableOpacity key={p}
-                  style={[s.chip, { backgroundColor: active ? '#6C63FF' : t.bg, borderColor: active ? '#6C63FF' : t.border, flex: 1, alignItems: 'center', marginRight: 0 }]}
+                  style={[s.chip, { backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border, flex: 1, alignItems: 'center', marginRight: 0 }]}
                   onPress={() => { setNePeriod(p); setNeRefDate(TODAY); }}>
                   <Text style={{ color: active ? '#fff' : t.sub, fontWeight: active ? '700' : '500', fontSize: 13 }}>{p}</Text>
                 </TouchableOpacity>
@@ -1421,30 +1576,30 @@ export default function AccountsScreen() {
 
           {/* Breakdown */}
           <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingTop: 12 }}>
-            <Text style={{ color: t.sub, fontSize: 11, fontWeight: '700', marginBottom: 10, letterSpacing: 0.5 }}>{neLabel.toUpperCase()}</Text>
+            <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 10, letterSpacing: 0.5 }}>{neLabel.toUpperCase()}</Text>
 
             {/* Base — Venue NET PROFIT (already nets Booking Expenses) + manually entered income */}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 }}>
-              <Text style={{ color: t.text, fontSize: 13, fontWeight: '600' }}>Venue Net Profit (Bookings)</Text>
-              <Text style={{ color: neVenueNetProfit >= 0 ? '#27ae60' : '#e74c3c', fontSize: 14, fontWeight: '700' }}>
+              <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeSemiBold' }}>Venue Net Profit (Bookings)</Text>
+              <Text style={{ color: neVenueNetProfit >= 0 ? '#27ae60' : '#e74c3c', fontSize: 14, fontFamily: 'ManropeBold' }}>
                 {neVenueNetProfit >= 0 ? '+' : '-'}{fmt(Math.abs(neVenueNetProfit))}
               </Text>
             </View>
             {neManualIncome > 0 && (
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 }}>
                 <Text style={{ color: t.sub, fontSize: 12 }}>Other Income (Manual entries)</Text>
-                <Text style={{ color: '#27ae60', fontSize: 13, fontWeight: '600' }}>+{fmt(neManualIncome)}</Text>
+                <Text style={{ color: '#27ae60', fontSize: 13, fontFamily: 'ManropeSemiBold' }}>+{fmt(neManualIncome)}</Text>
               </View>
             )}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12, paddingTop: 4 }}>
-              <Text style={{ color: t.text, fontSize: 13, fontWeight: '700' }}>Total Net Revenue</Text>
-              <Text style={{ color: neTotalRevenue >= 0 ? '#27ae60' : '#e74c3c', fontSize: 14, fontWeight: '800' }}>
+              <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeBold' }}>Total Net Revenue</Text>
+              <Text style={{ color: neTotalRevenue >= 0 ? '#27ae60' : '#e74c3c', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>
                 {neTotalRevenue >= 0 ? '+' : '-'}{fmt(Math.abs(neTotalRevenue))}
               </Text>
             </View>
 
             {/* Deduct ONLY other business overheads — not booking or decor expenses */}
-            <Text style={{ color: t.sub, fontSize: 10, fontWeight: '700', marginBottom: 8, letterSpacing: 0.5 }}>LESS: OTHER BUSINESS EXPENSES</Text>
+            <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', marginBottom: 8, letterSpacing: 0.5 }}>LESS: OTHER BUSINESS EXPENSES</Text>
             {([
               ['Employee Expenses', neEmployeeExpense],
               ['Other Expenses (Rent, Power, Maintenance, etc.)', neManualExpense],
@@ -1452,15 +1607,15 @@ export default function AccountsScreen() {
             ] as [string, number][]).map(([label, val]) => (
               <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 }}>
                 <Text style={{ color: t.sub, fontSize: 12 }}>{label}</Text>
-                <Text style={{ color: '#e74c3c', fontSize: 13, fontWeight: '600' }}>−{fmt(val)}</Text>
+                <Text style={{ color: '#e74c3c', fontSize: 13, fontFamily: 'ManropeSemiBold' }}>−{fmt(val)}</Text>
               </View>
             ))}
 
             <View style={{ height: 1, backgroundColor: t.border, marginVertical: 10 }} />
 
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-              <Text style={{ color: t.text, fontSize: 13, fontWeight: '700' }}>Total Other Expenses</Text>
-              <Text style={{ color: '#e74c3c', fontSize: 14, fontWeight: '800' }}>−{fmt(neOtherExpenses)}</Text>
+              <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeBold' }}>Total Other Expenses</Text>
+              <Text style={{ color: '#e74c3c', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>−{fmt(neOtherExpenses)}</Text>
             </View>
 
             <View style={{
@@ -1468,8 +1623,8 @@ export default function AccountsScreen() {
               marginTop: 10, paddingTop: 12, borderTopWidth: 2,
               borderTopColor: neNetEarnings >= 0 ? '#6C63FF30' : '#e74c3c30',
             }}>
-              <Text style={{ color: neNetEarnings >= 0 ? '#6C63FF' : '#e74c3c', fontSize: 15, fontWeight: '800' }}>Overall Net Earnings</Text>
-              <Text style={{ color: neNetEarnings >= 0 ? '#6C63FF' : '#e74c3c', fontSize: 19, fontWeight: '800' }}>
+              <Text style={{ color: neNetEarnings >= 0 ? '#08756F' : '#e74c3c', fontSize: 15, fontFamily: 'ManropeExtraBold' }}>Overall Net Earnings</Text>
+              <Text style={{ color: neNetEarnings >= 0 ? '#08756F' : '#e74c3c', fontSize: 19, fontFamily: 'ManropeExtraBold' }}>
                 {neNetEarnings >= 0 ? '+' : '-'}{fmt(Math.abs(neNetEarnings))}
               </Text>
             </View>
@@ -1481,7 +1636,7 @@ export default function AccountsScreen() {
           {/* Manual income category breakdown */}
           {neManualIncomeCats.length > 0 && (
             <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.border }}>
-              <Text style={{ color: t.text, fontSize: 12, fontWeight: '700', marginBottom: 10 }}>Other Income — Breakdown</Text>
+              <Text style={{ color: t.text, fontSize: 12, fontFamily: 'ManropeBold', marginBottom: 10 }}>Other Income — Breakdown</Text>
               {neManualIncomeCats.map(c => <HBar key={c.c} label={c.c} value={c.a} max={maxNeManualIncomeCat} color="#27ae60" isDark={isDark} />)}
             </View>
           )}
@@ -1489,7 +1644,7 @@ export default function AccountsScreen() {
           {/* Manual expense category breakdown */}
           {neManualCats.length > 0 && (
             <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.border }}>
-              <Text style={{ color: t.text, fontSize: 12, fontWeight: '700', marginBottom: 10 }}>Other Expenses — Breakdown</Text>
+              <Text style={{ color: t.text, fontSize: 12, fontFamily: 'ManropeBold', marginBottom: 10 }}>Other Expenses — Breakdown</Text>
               {neManualCats.map(c => <HBar key={c.c} label={c.c} value={c.a} max={maxNeManualCat} color="#e74c3c" isDark={isDark} />)}
             </View>
           )}
@@ -1497,13 +1652,13 @@ export default function AccountsScreen() {
 
         {/* ── ACTIVITY ───────────────────────────────────────────────────── */}
         <View style={{ flexDirection: 'row', paddingHorizontal: 16, marginTop: 4, marginBottom: 12, gap: 8 }}>
-          <TouchableOpacity style={[s.typeChip, { backgroundColor: viewMode === 'manual' ? '#6C63FF' : t.card, borderColor: viewMode === 'manual' ? '#6C63FF' : t.border }]}
+          <TouchableOpacity style={[s.typeChip, { backgroundColor: viewMode === 'manual' ? '#08756F' : t.card, borderColor: viewMode === 'manual' ? '#08756F' : t.border }]}
             onPress={() => setViewMode('manual')}>
-            <Text style={{ color: viewMode === 'manual' ? '#fff' : t.text, fontWeight: '700', fontSize: 13 }}>📋 Manual</Text>
+            <Text style={{ color: viewMode === 'manual' ? '#fff' : t.text, fontFamily: 'ManropeBold', fontSize: 13 }}>📋 Manual & Staff</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[s.typeChip, { backgroundColor: viewMode === 'feed' ? '#6C63FF' : t.card, borderColor: viewMode === 'feed' ? '#6C63FF' : t.border }]}
+          <TouchableOpacity style={[s.typeChip, { backgroundColor: viewMode === 'feed' ? '#08756F' : t.card, borderColor: viewMode === 'feed' ? '#08756F' : t.border }]}
             onPress={() => setViewMode('feed')}>
-            <Text style={{ color: viewMode === 'feed' ? '#fff' : t.text, fontWeight: '700', fontSize: 13 }}>🔄 All Activity</Text>
+            <Text style={{ color: viewMode === 'feed' ? '#fff' : t.text, fontFamily: 'ManropeBold', fontSize: 13 }}>🔄 All Activity</Text>
           </TouchableOpacity>
         </View>
 
@@ -1514,14 +1669,14 @@ export default function AccountsScreen() {
                 Transactions ({filtered.length})
               </Text>
               <TouchableOpacity
-                style={[s.sortBtn, { backgroundColor: sortKey !== 'date-desc' ? '#6C63FF' : t.card, borderColor: sortKey !== 'date-desc' ? '#6C63FF' : t.border }]}
+                style={[s.sortBtn, { backgroundColor: sortKey !== 'date-desc' ? '#08756F' : t.card, borderColor: sortKey !== 'date-desc' ? '#08756F' : t.border }]}
                 onPress={() => setShowSort(true)}>
                 <Text style={{ fontSize: 15, color: sortKey !== 'date-desc' ? '#fff' : t.text }}>⇅ Sort</Text>
               </TouchableOpacity>
             </View>
             {sortKey !== 'date-desc' && (
               <View style={{ paddingHorizontal: 16, marginBottom: 6 }}>
-                <Text style={{ color: '#6C63FF', fontSize: 12 }}>
+                <Text style={{ color: '#08756F', fontSize: 12 }}>
                   {SORT_OPTIONS.find(o => o.key === sortKey)?.icon} {SORT_OPTIONS.find(o => o.key === sortKey)?.label}
                 </Text>
               </View>
@@ -1536,7 +1691,9 @@ export default function AccountsScreen() {
                 <Text style={{ fontSize: 40 }}>📂</Text>
                 <Text style={{ color: t.sub, marginTop: 8 }}>No transactions found</Text>
               </View>
-            ) : sorted.map(tx => (
+            ) : sorted.map(tx => 'source' in tx ? (
+              <FeedRow key={tx.id} item={tx} isDark={isDark} />
+            ) : (
               <TxRow key={tx.id} tx={tx} isDark={isDark}
                 onView={() => setViewTx(tx)} onEdit={() => openEdit(tx)}
                 onDelete={() => handleDelete(tx.id)} onPrint={() => handlePrint(tx)} />
@@ -1547,7 +1704,7 @@ export default function AccountsScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: 16, marginBottom: 8 }}>
               {['All', 'Bookings', 'Decors', 'Employees', 'Rentals', 'Manual'].map(src => {
                 const active = feedSource === src;
-                const col = src === 'All' ? '#6C63FF' : SOURCE_COLORS[src] ?? '#6C63FF';
+                const col = src === 'All' ? '#08756F' : SOURCE_COLORS[src] ?? '#08756F';
                 return (
                   <TouchableOpacity key={src}
                     style={[s.venueChip, { backgroundColor: active ? col + '20' : 'transparent', borderColor: active ? col : t.border }]}
@@ -1616,39 +1773,39 @@ export default function AccountsScreen() {
 const s = StyleSheet.create({
   safe:        { flex: 1 },
   header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1 },
-  headerTitle: { fontSize: 22, fontWeight: '800', letterSpacing: -0.3 },
+  headerTitle: { fontSize: 22, fontFamily: 'ManropeExtraBold', letterSpacing: -0.6 },
   iconBtn:     { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   addBtn:      { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20 },
   chip:        { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1, marginRight: 8 },
   venueChip:   { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, marginRight: 8 },
   typeChip:    { flex: 1, paddingVertical: 10, borderRadius: 12, borderWidth: 1, alignItems: 'center' },
   grid:        { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, gap: 10, marginVertical: 4 },
-  summaryCard: { width: (W - 52) / 2, padding: 14, borderRadius: 16, borderWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
+  summaryCard: { flexBasis: '45%', flexGrow: 1, padding: 14, borderRadius: 16, borderWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2 },
   summaryIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  summaryTitle:{ fontSize: 11, fontWeight: '600', letterSpacing: 0.2, marginBottom: 3 },
-  summaryAmt:  { fontSize: 18, fontWeight: '800', letterSpacing: -0.3 },
-  sectionTitle:{ fontSize: 16, fontWeight: '700', marginBottom: 10, paddingHorizontal: 16, letterSpacing: -0.2 },
+  summaryTitle:{ fontSize: 11, fontFamily: 'ManropeSemiBold', letterSpacing: 0.2, marginBottom: 3 },
+  summaryAmt:  { fontSize: 18, fontFamily: 'ManropeExtraBold', letterSpacing: -0.3 },
+  sectionTitle:{ fontSize: 16, fontFamily: 'ManropeBold', marginBottom: 10, paddingHorizontal: 16, letterSpacing: -0.2 },
   chartCard:   { marginHorizontal: 16, marginBottom: 12, padding: 16, borderRadius: 16, borderWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 6, elevation: 1 },
-  chartTitle:  { fontSize: 15, fontWeight: '700', marginBottom: 14, letterSpacing: -0.2 },
+  chartTitle:  { fontSize: 15, fontFamily: 'ManropeBold', marginBottom: 14, letterSpacing: -0.2 },
   venueCard:   { width: 168, padding: 16, borderRadius: 16, borderWidth: 1, marginRight: 10 },
   txRow:       { marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, borderWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1 },
   txBadge:     { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginRight: 8 },
-  txCat:       { fontSize: 14, fontWeight: '600' },
+  txCat:       { fontSize: 14, fontFamily: 'ManropeSemiBold' },
   txStatus:    { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
   txBtn:       { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
-  searchBox:   { padding: 12, borderRadius: 12, borderWidth: 1, fontSize: 14 },
+  searchBox:   { padding: 12, borderRadius: 12, borderWidth: 1, fontFamily: 'Manrope', fontSize: 14 },
   overlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
-  sheet:       { maxHeight: SHEET_MAX_H, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
-  sheetTitle:  { fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
-  fieldLabel:  { fontSize: 12, fontWeight: '600', marginBottom: 6, letterSpacing: 0.2 },
+  sheet:       { width: '100%', maxWidth: 720, alignSelf: 'center',  maxHeight: SHEET_MAX_H, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20 },
+  sheetTitle:  { fontSize: 20, fontFamily: 'ManropeExtraBold', letterSpacing: -0.3 },
+  fieldLabel:  { fontSize: 12, fontFamily: 'ManropeSemiBold', marginBottom: 6, letterSpacing: 0.2 },
   selectTrigger: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, borderWidth: 1, marginBottom: 0 },
   selectPanel: { margin: 20, borderRadius: 16, borderWidth: 1, padding: 14 },
   selectSearch:{ padding: 11, borderRadius: 10, borderWidth: 1, marginBottom: 10 },
   selectOpt:   { padding: 13, borderRadius: 8 },
-  input:       { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, borderWidth: 1, marginBottom: 12, fontSize: 14 },
+  input:       { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, borderWidth: 1, marginBottom: 12, fontFamily: 'Manrope', fontSize: 14 },
   typeBtn:     { flex: 1, padding: 11, borderRadius: 12, borderWidth: 1.5, alignItems: 'center' },
-  saveBtn:     { padding: 15, borderRadius: 14, alignItems: 'center', marginTop: 8 },
-  saveTxt:     { color: '#fff', fontWeight: '700', fontSize: 15, letterSpacing: 0.2 },
+  saveBtn:     { padding: 15, borderRadius: 11, alignItems: 'center', marginTop: 8 },
+  saveTxt:     { color: '#fff', fontFamily: 'ManropeBold', fontSize: 15, letterSpacing: 0.2 },
   detailAmt:   { padding: 18, borderRadius: 16, alignItems: 'center', marginBottom: 14 },
   detailRow:   { flexDirection: 'row', paddingVertical: 12, borderBottomWidth: 1 },
   detailBtn:   { flex: 1, padding: 13, borderRadius: 12, alignItems: 'center' },

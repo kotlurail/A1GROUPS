@@ -224,6 +224,8 @@ export interface AttendanceRecord {
 }
 
 export interface CashEntry {
+  venue?: 'A1 Function Hall' | 'A1 Grand';
+  time?: string;
   _id:    string;
   date:   string;
   amount: number;
@@ -380,6 +382,7 @@ export const decorsApi = {
 // ─── Accounts Feed API ────────────────────────────────────────────────────────
 
 export interface FeedItem {
+  time?: string;
   id:            string;
   source:        'Bookings' | 'Decors' | 'Employees' | 'Rentals' | 'Manual';
   type:          'income' | 'expense';

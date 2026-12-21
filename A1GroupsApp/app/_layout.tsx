@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { Stack } from 'expo-router';
@@ -8,6 +9,13 @@ import { AuthContext } from '../lib/AuthContext';
 import LoginScreen from './login';
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    Manrope: require('../assets/Manrope_400Regular.ttf'),
+    ManropeSemiBold: require('../assets/Manrope_600SemiBold.ttf'),
+    ManropeBold: require('../assets/Manrope_700Bold.ttf'),
+    ManropeExtraBold: require('../assets/Manrope_800ExtraBold.ttf'),
+    Feather: require('../assets/Feather.ttf'),
+  });
   const [checking, setChecking] = useState(true);
   const [authed, setAuthed]     = useState(false);
   const appState = useRef(AppState.currentState);
@@ -42,7 +50,7 @@ export default function RootLayout() {
     setAuthed(false);
   };
 
-  if (checking) return null;
+  if (checking || (!fontsLoaded && !fontError)) return null;
 
   if (!authed) return <LoginScreen onSuccess={() => setAuthed(true)} />;
 

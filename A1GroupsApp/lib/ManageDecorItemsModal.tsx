@@ -1,6 +1,7 @@
+import Modal from './TabModal';
 import React, { useState } from 'react';
 import {
-  Alert, Modal, Platform, ScrollView, StyleSheet,
+  Alert, Platform, ScrollView, StyleSheet,
   Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { DecorMasterItem } from './api';
@@ -78,7 +79,7 @@ export default function ManageDecorItemsModal({ visible, onClose, rawItems, onAd
           <TextInput
             style={s.search}
             placeholder="Search items..."
-            placeholderTextColor="#9B98C0"
+            placeholderTextColor="#AEC3D3"
             value={search}
             onChangeText={setSearch}
           />
@@ -89,7 +90,7 @@ export default function ManageDecorItemsModal({ visible, onClose, rawItems, onAd
               <TextInput
                 style={s.addInput}
                 placeholder="Enter item name..."
-                placeholderTextColor="#9B98C0"
+                placeholderTextColor="#AEC3D3"
                 value={newName}
                 onChangeText={setNewName}
                 autoFocus
@@ -148,25 +149,25 @@ const s = StyleSheet.create({
   backdrop:    { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   sheet:       { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '85%', paddingHorizontal: 18, paddingTop: 18, paddingBottom: 8 },
   header:      { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
-  title:       { flex: 1, fontSize: 18, fontWeight: '800', color: '#1A1A2E', letterSpacing: -0.3 },
+  title:       { flex: 1, fontSize: 18, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.3 },
   closeBtn:    { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F0EEFF', alignItems: 'center', justifyContent: 'center' },
-  closeTxt:    { fontSize: 13, color: '#7B61FF', fontWeight: '700' },
-  search:      { backgroundColor: '#F7F5FF', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: '#1A1A2E', marginBottom: 10 },
+  closeTxt:    { fontSize: 13, color: '#08756F', fontFamily: 'ManropeBold' },
+  search:      { backgroundColor: '#F6F9FB', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', paddingHorizontal: 14, paddingVertical: 11, fontFamily: 'Manrope', fontSize: 14, color: '#12283E', marginBottom: 10 },
   addNewRow:   { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 4 },
-  addNewIcon:  { width: 34, height: 34, borderRadius: 17, backgroundColor: '#7B61FF', alignItems: 'center', justifyContent: 'center' },
+  addNewIcon:  { width: 34, height: 34, borderRadius: 17, backgroundColor: '#08756F', alignItems: 'center', justifyContent: 'center' },
   addNewPlus:  { color: '#fff', fontSize: 22, fontWeight: '300', lineHeight: 26 },
-  addNewTxt:   { fontSize: 15, fontWeight: '700', color: '#7B61FF' },
+  addNewTxt:   { fontSize: 15, fontFamily: 'ManropeBold', color: '#08756F' },
   addRow:      { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  addInput:    { flex: 1, backgroundColor: '#F7F5FF', borderRadius: 12, borderWidth: 1.5, borderColor: '#7B61FF', paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#1A1A2E' },
-  saveBtn:     { backgroundColor: '#7B61FF', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  saveBtnTxt:  { color: '#fff', fontWeight: '700', fontSize: 14 },
+  addInput:    { flex: 1, backgroundColor: '#F6F9FB', borderRadius: 12, borderWidth: 1.5, borderColor: '#08756F', paddingHorizontal: 14, paddingVertical: 10, fontFamily: 'Manrope', fontSize: 14, color: '#12283E' },
+  saveBtn:     { backgroundColor: '#08756F', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  saveBtnTxt:  { color: '#fff', fontFamily: 'ManropeBold', fontSize: 14 },
   discardBtn:  { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F0EEFF', alignItems: 'center', justifyContent: 'center' },
-  discardTxt:  { color: '#7B61FF', fontSize: 14, fontWeight: '700' },
-  divider:     { height: 1, backgroundColor: 'rgba(123,97,255,0.1)', marginVertical: 6 },
-  itemRow:     { flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: 'rgba(123,97,255,0.07)' },
-  itemName:    { flex: 1, fontSize: 14, color: '#1A1A2E', fontWeight: '500' },
+  discardTxt:  { color: '#08756F', fontSize: 14, fontFamily: 'ManropeBold' },
+  divider:     { height: 1, backgroundColor: 'rgba(8,117,111,0.1)', marginVertical: 6 },
+  itemRow:     { flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: 'rgba(8,117,111,0.07)' },
+  itemName:    { flex: 1, fontSize: 14, color: '#12283E', fontFamily: 'ManropeSemiBold' },
   delBtn:      { width: 36, height: 36, borderRadius: 10, backgroundColor: '#FFF0F0', alignItems: 'center', justifyContent: 'center' },
-  delTxt:      { fontSize: 15 },
-  empty:       { textAlign: 'center', color: '#9B98C0', paddingVertical: 32, fontSize: 13, fontStyle: 'italic' },
-  count:       { textAlign: 'center', color: '#C5C0E0', fontSize: 11, fontWeight: '500', paddingVertical: 10 },
+  delTxt:      { fontFamily: 'Manrope', fontSize: 15 },
+  empty:       { textAlign: 'center', color: '#AEC3D3', paddingVertical: 32, fontFamily: 'Manrope', fontSize: 13, fontStyle: 'italic' },
+  count:       { textAlign: 'center', color: '#C5C0E0', fontSize: 11, fontFamily: 'ManropeSemiBold', paddingVertical: 10 },
 });

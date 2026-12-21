@@ -8,6 +8,8 @@ const attendanceSchema = new Schema(
 const cashEntrySchema = new Schema(
   {
     date:   { type: String, required: true },
+    venue:  { type: String, enum: ['A1 Function Hall', 'A1 Grand'] },
+    time:   { type: String, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
     amount: { type: Number, required: true, min: 0 },
     note:   { type: String, default: '' },
     type:   { type: String, enum: ['advance','salary','deduction'], required: true },

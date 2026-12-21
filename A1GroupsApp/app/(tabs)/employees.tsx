@@ -1,8 +1,9 @@
+import Modal from '../../lib/TabModal';
 import {
-  Alert, Dimensions, KeyboardAvoidingView, Modal, Platform,
+  Alert, Dimensions, useWindowDimensions, KeyboardAvoidingView, Platform,
   ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { employeesApi } from '../../lib/api';
@@ -14,7 +15,10 @@ type AttendanceStatus = 'present' | 'absent' | 'half' | 'holiday';
 
 interface AttendanceRecord { date: string; status: AttendanceStatus; }
 
+const STAFF_VENUES = ['A1 Function Hall', 'A1 Grand'] as const;
 interface CashEntry {
+  venue?: typeof STAFF_VENUES[number];
+  time?: string;
   id: string; date: string; amount: number; note: string;
   type: 'advance' | 'salary' | 'deduction';
 }
@@ -111,19 +115,19 @@ if(Platform.OS!=='web'){
 function DatePickerField({value,onChange,style}:{value:string;onChange:(d:string)=>void;style?:any}){
   const [show,setShow]=useState(false);
   const dateObj=isValidDate(value)?new Date(value+'T12:00:00'):new Date();
-  const base={backgroundColor:'#F7F5FF',borderRadius:10,borderWidth:1,borderColor:'rgba(123,97,255,0.15)',overflow:'hidden' as const};
+  const base={backgroundColor:'#F6F9FB',borderRadius:10,borderWidth:1,borderColor:'rgba(8,117,111,0.15)',overflow:'hidden' as const};
   if(Platform.OS==='web'){
     return(
       <View style={[base,style]}>
         <input type="date" value={value} onChange={(e:any)=>onChange(e.target.value)}
-          style={{border:'none',background:'transparent',fontSize:14,color:value?'#1A1A2E':'#9B98C0',width:'100%',padding:'10px 12px',fontFamily:'inherit',outline:'none',boxSizing:'border-box'} as any}/>
+          style={{border:'none',background:'transparent',fontSize:14,color:value?'#12283E':'#AEC3D3',width:'100%',padding:'10px 12px',fontFamily:'inherit',outline:'none',boxSizing:'border-box'} as any}/>
       </View>
     );
   }
   return(
     <>
       <TouchableOpacity style={[base,{paddingHorizontal:12,paddingVertical:12,justifyContent:'center'},style]} onPress={()=>setShow(true)} activeOpacity={0.7}>
-        <Text style={{fontSize:14,color:value?'#1A1A2E':'#9B98C0'}}>{value||'Select date'}</Text>
+        <Text style={{fontSize:14,color:value?'#12283E':'#AEC3D3'}}>{value||'Select date'}</Text>
       </TouchableOpacity>
       {show&&RNDateTimePicker&&(
         <RNDateTimePicker value={dateObj} mode="date" display="default"
@@ -168,7 +172,7 @@ function AttendanceCalendar({year,month,attMap,onToggle,onPrev,onNext}:{
               <TouchableOpacity key={col}
                 style={[att.cell,status&&{backgroundColor:STATUS_COLOR[status]+'22',borderColor:STATUS_COLOR[status]+'66'},isToday&&!status&&att.todayCell]}
                 onPress={()=>!isFuture&&onToggle(dateStr)} activeOpacity={isFuture?1:0.7}>
-                <Text style={[att.dayNum,status&&{color:STATUS_COLOR[status],fontWeight:'700'},isToday&&!status&&att.todayNum]}>{day}</Text>
+                <Text style={[att.dayNum,status&&{color:STATUS_COLOR[status],fontFamily: 'ManropeBold'},isToday&&!status&&att.todayNum]}>{day}</Text>
                 {status?<Text style={[att.statusLbl,{color:STATUS_COLOR[status]}]}>{STATUS_LABEL[status]}</Text>:null}
               </TouchableOpacity>
             );
@@ -217,7 +221,7 @@ function EmployeeCard({emp,year,month,onPress}:{emp:Employee;year:number;month:n
         ))}
       </View>
       <View style={ec.finRow}>
-        {[['Earned',fmtMoney(earned),'#1a1a2e'],['Advance',fmtMoney(adv+ded),'#e67e22'],['Paid',fmtMoney(paid),'#27ae60'],['Balance',fmtMoney(bal),bal>=0?'#2980b9':'#e74c3c']].map(([label,val,color])=>(
+        {[['Earned',fmtMoney(earned),'#12283E'],['Advance',fmtMoney(adv+ded),'#e67e22'],['Paid',fmtMoney(paid),'#27ae60'],['Balance',fmtMoney(bal),bal>=0?'#2980b9':'#e74c3c']].map(([label,val,color])=>(
           <View key={label} style={ec.finItem}>
             <Text style={ec.finLabel}>{label}</Text>
             <Text style={[ec.finVal,{color}]}>{val}</Text>
@@ -284,7 +288,7 @@ function AddEmployeeModal({onClose,onAdd}:{onClose:()=>void;onAdd:(e:Employee)=>
               <TextInput style={sh.input} placeholder="26" keyboardType="number-pad" value={wdays} onChangeText={setWdays}/>
               <Text style={sh.label}>Join Date</Text>
               <DatePickerField value={joinDate} onChange={setJoinDate}/>
-              <Text style={[sh.label,{marginTop:20,fontSize:13,color:'#1A1A2E'}]}>Salary Period</Text>
+              <Text style={[sh.label,{marginTop:20,fontSize:13,color:'#12283E'}]}>Salary Period</Text>
               <Text style={sh.label}>Period Start</Text>
               <DatePickerField value={pStart} onChange={setPStart}/>
               <Text style={sh.label}>Period End</Text>
@@ -319,6 +323,14 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
   const [cashAmt,setCashAmt]=useState('');
   const [cashNote,setCashNote]=useState('');
   const [cashDate,setCashDate]=useState(nowDate());
+  const [cashVenue,setCashVenue]=useState<CashEntry['venue']>();
+  const [cashTime,setCashTime]=useState('');
+  const [savingCash,setSavingCash]=useState(false);
+  useEffect(()=>{
+    const today = new Date();
+    setCashDate(today.getFullYear() === calYear && today.getMonth() === calMonth
+      ? nowDate() : toDateStr(calYear,calMonth,1));
+  },[calYear,calMonth]);
 
   const [editName,setEditName]=useState(init.name);
   const [editRole,setEditRole]=useState(init.role);
@@ -345,15 +357,22 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
   }
 
   async function addCashEntry(){
-    if(!cashAmt||isNaN(Number(cashAmt))||Number(cashAmt)<=0)
+    if(savingCash) return;
+    if(!isValidDate(cashDate)) return Alert.alert('Invalid','Select a valid date.');
+    if(cashType !== 'deduction' && !cashVenue) return Alert.alert('Venue','Choose the paying venue.');
+    if(cashTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(cashTime)) return Alert.alert('Invalid','Enter time as HH:MM.');
+    if(!cashAmt||!Number.isFinite(Number(cashAmt))||Number(cashAmt)<=0)
       return Alert.alert('Invalid','Enter a valid amount.');
     try{
+      setSavingCash(true);
       const raw=await employeesApi.addCash(emp.id,{
+        venue:cashType==='deduction' ? undefined : cashVenue,
+        time:cashTime || new Date().toTimeString().slice(0,5),
         date:cashDate,amount:Number(cashAmt),note:cashNote.trim(),type:cashType,
       });
       applyUpdate(raw);
-      setCashAmt('');setCashNote('');
-    }catch(e:any){Alert.alert('Error',e.message);}
+      setCashAmt('');setCashNote('');setCashTime('');
+    }catch(e:any){Alert.alert('Error',e.message);}finally{setSavingCash(false);}
   }
 
   async function removeCashEntry(cashId:string){
@@ -428,7 +447,7 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
                 <TextInput style={sh.input} keyboardType="number-pad" value={editSalary} onChangeText={setEditSalary}/>
                 <Text style={sh.label}>Working Days per Month</Text>
                 <TextInput style={sh.input} keyboardType="number-pad" value={editWdays} onChangeText={setEditWdays}/>
-                <Text style={[sh.label,{marginTop:20,fontSize:13,color:'#1A1A2E',textTransform:'none',letterSpacing:0}]}>Salary Period</Text>
+                <Text style={[sh.label,{marginTop:20,fontSize:13,color:'#12283E',textTransform:'none',letterSpacing:0}]}>Salary Period</Text>
                 <Text style={sh.label}>Period Start</Text>
                 <DatePickerField value={editPStart} onChange={setEditPStart}/>
                 <Text style={sh.label}>Period End</Text>
@@ -495,7 +514,7 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
                   </View>
                   <View style={det.earnedRow}>
                     <Text style={det.earnedLabel}>Earned This Month</Text>
-                    <Text style={[det.earnedVal,{color:'#7B61FF',fontWeight:'800',fontSize:16}]}>{fmtMoney(earned)}</Text>
+                    <Text style={[det.earnedVal,{color:'#08756F',fontFamily: 'ManropeExtraBold',fontSize:16}]}>{fmtMoney(earned)}</Text>
                   </View>
                 </View>
               </View>
@@ -512,7 +531,7 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
                         <View style={[det.cashDot,{backgroundColor:c.type==='salary'?'#27ae60':c.type==='deduction'?'#e74c3c':'#e67e22'}]}/>
                         <View style={{flex:1}}>
                           <Text style={det.cashNote}>{c.note||(c.type.charAt(0).toUpperCase()+c.type.slice(1))}</Text>
-                          <Text style={det.cashMeta}>{c.date}  ·  {c.type==='advance'?'Advance':c.type==='deduction'?'Deduction':'Salary'}</Text>
+                          <Text style={det.cashMeta}>{c.date} {c.time} {c.venue}  ·  {c.type==='advance'?'Advance':c.type==='deduction'?'Deduction':'Salary'}</Text>
                         </View>
                         <Text style={[det.cashAmt,{color:c.type==='salary'?'#27ae60':'#e67e22'}]}>
                           {c.type==='salary'?'+':'−'} {fmtMoney(c.amount)}
@@ -537,12 +556,27 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
                   </View>
                   <Text style={det.inputLabel}>Date</Text>
                   <DatePickerField value={cashDate} onChange={setCashDate}/>
+                  <Text style={det.inputLabel}>Time (24-hour)</Text>
+                  <TextInput style={det.input} placeholder="HH:MM or leave blank for current time"
+                    value={cashTime} onChangeText={setCashTime} maxLength={5} />
+                  {cashType !== 'deduction' && <>
+                    <Text style={det.inputLabel}>Paying venue</Text>
+                    <View style={det.typeRow}>
+                      {STAFF_VENUES.map(venue=>(
+                        <TouchableOpacity key={venue} onPress={()=>setCashVenue(venue)}
+                          style={[det.typeChip,cashVenue===venue&&det.typeChipActive]}>
+                          <Text style={[det.typeChipTxt,cashVenue===venue&&{color:'#fff'}]}>{venue}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>}
                   <Text style={det.inputLabel}>Amount (₹)</Text>
                   <TextInput style={det.input} placeholder="e.g. 500" keyboardType="number-pad" value={cashAmt} onChangeText={setCashAmt}/>
                   <Text style={det.inputLabel}>Note (optional)</Text>
                   <TextInput style={det.input} placeholder="e.g. Festival advance" value={cashNote} onChangeText={setCashNote}/>
-                  <TouchableOpacity style={[det.actionBtn,{marginTop:10}]} onPress={addCashEntry}>
-                    <Text style={det.actionBtnTxt}>+ Add Entry</Text>
+                  <TouchableOpacity style={[det.actionBtn,{marginTop:10}]} disabled={savingCash || (cashType!=='deduction' && !cashVenue)}
+                    onPress={addCashEntry}>
+                    <Text style={det.actionBtnTxt}>{savingCash ? 'Saving…' : cashType!=='deduction' && !cashVenue ? 'Select a venue to continue' : '+ Add Entry'}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -552,7 +586,7 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
                 <Text style={det.cardHint}>{MONTH_NAMES[calMonth]} {calYear}</Text>
                 <View style={det.summaryBlock}>
                   <View style={det.sumRow}><Text style={det.sumLabel}>Monthly Salary</Text><Text style={det.sumVal}>{fmtMoney(emp.monthlySalary)}</Text></View>
-                  <View style={det.sumRow}><Text style={det.sumLabel}>Earned ({effectiveDays}/{emp.workingDays} days)</Text><Text style={[det.sumVal,{color:'#27ae60',fontWeight:'700'}]}>{fmtMoney(earned)}</Text></View>
+                  <View style={det.sumRow}><Text style={det.sumLabel}>Earned ({effectiveDays}/{emp.workingDays} days)</Text><Text style={[det.sumVal,{color:'#27ae60',fontFamily: 'ManropeBold'}]}>{fmtMoney(earned)}</Text></View>
                   {adv>0&&<View style={det.sumRow}><Text style={det.sumLabel}>Advances Given</Text><Text style={[det.sumVal,{color:'#e67e22'}]}>− {fmtMoney(adv)}</Text></View>}
                   {ded>0&&<View style={det.sumRow}><Text style={det.sumLabel}>Deductions</Text><Text style={[det.sumVal,{color:'#e74c3c'}]}>− {fmtMoney(ded)}</Text></View>}
                   {paid>0&&<View style={det.sumRow}><Text style={det.sumLabel}>Salary Paid</Text><Text style={[det.sumVal,{color:'#27ae60'}]}>− {fmtMoney(paid)}</Text></View>}
@@ -584,6 +618,8 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
 
 // ── Main Screen ────────────────────────────────────────────────────────────────
 export default function EmployeesScreen(){
+  const {width} = useWindowDimensions();
+  const safe = useSafeAreaInsets();
   const today=new Date();
   const [employees,setEmployees]=useState<Employee[]>([]);
   const [loading,setLoading]=useState(true);
@@ -629,7 +665,7 @@ export default function EmployeesScreen(){
 
   return(
     <View style={main.container}>
-      <View style={main.topBar}>
+      <View style={[main.topBar, { paddingTop: safe.top + 16 }]}>
         <Text style={main.topTitle}>Employees</Text>
         <TouchableOpacity style={main.addBtn} onPress={()=>setShowAdd(true)}>
           <Text style={main.addBtnTxt}>+ Add</Text>
@@ -646,7 +682,7 @@ export default function EmployeesScreen(){
         <View style={main.summaryCard}>
           <Text style={main.summaryHeading}>{employees.length} Employee{employees.length!==1?'s':''}  ·  Monthly Overview</Text>
           <View style={main.summaryRow}>
-            <View style={main.sumItem}><Text style={main.sumLabel}>Total Payroll</Text><Text style={[main.sumVal,{color:'#1A1A2E'}]}>{fmtMoney(totalPayroll)}</Text></View>
+            <View style={main.sumItem}><Text style={main.sumLabel}>Total Payroll</Text><Text style={[main.sumVal,{color:'#12283E'}]}>{fmtMoney(totalPayroll)}</Text></View>
             <View style={main.sumItem}><Text style={main.sumLabel}>Advances</Text><Text style={[main.sumVal,{color:'#e67e22'}]}>{fmtMoney(totalAdv)}</Text></View>
             <View style={main.sumItem}><Text style={main.sumLabel}>Paid</Text><Text style={[main.sumVal,{color:'#27ae60'}]}>{fmtMoney(totalPaid)}</Text></View>
             <View style={main.sumItem}><Text style={main.sumLabel}>Balance</Text><Text style={[main.sumVal,{color:totalBal>=0?'#2980b9':'#e74c3c'}]}>{fmtMoney(totalBal)}</Text></View>
@@ -659,9 +695,13 @@ export default function EmployeesScreen(){
             <Text style={main.emptyHint}>Tap "+ Add" to add your first employee.</Text>
           </View>
         ):(
-          employees.map(emp=>(
-            <EmployeeCard key={emp.id} emp={emp} year={year} month={month} onPress={()=>setSelectedEmp(emp)}/>
-          ))
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {employees.map(emp=>(
+              <View key={emp.id} style={{ width: width >= 960 ? '50%' : '100%' }}>
+            <EmployeeCard emp={emp} year={year} month={month} onPress={()=>setSelectedEmp(emp)}/>
+              </View>
+            ))}
+          </View>
         )}
         <View style={{height:40}}/>
       </ScrollView>
@@ -679,131 +719,131 @@ export default function EmployeesScreen(){
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const main=StyleSheet.create({
-  container:      {flex:1,backgroundColor:'#EEF0FF'},
-  topBar:         {flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingTop:52,paddingBottom:14,backgroundColor:'#FFFFFF',borderBottomWidth:1,borderBottomColor:'rgba(123,97,255,0.12)'},
-  topTitle:       {fontSize:22,fontWeight:'800',color:'#1A1A2E',letterSpacing:-0.3},
-  addBtn:         {backgroundColor:'#7B61FF',paddingHorizontal:18,paddingVertical:9,borderRadius:22},
-  addBtnTxt:      {color:'#fff',fontWeight:'700',fontSize:14,letterSpacing:0.1},
+  container:      {flex:1,backgroundColor:'#F1F5F7'},
+  topBar:         {flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingBottom:14,backgroundColor:'#FFFFFF',borderBottomWidth:1,borderBottomColor:'rgba(8,117,111,0.12)'},
+  topTitle:       {fontSize:22,fontFamily: 'ManropeExtraBold',color:'#12283E',letterSpacing:-0.6},
+  addBtn:         {backgroundColor:'#08756F',paddingHorizontal:18,paddingVertical:9,borderRadius:11},
+  addBtnTxt:      {color:'#fff',fontFamily: 'ManropeBold',fontSize:14,letterSpacing:0.1},
   monthNav:       {flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:18,paddingVertical:14},
-  navBtn:         {width:38,height:38,borderRadius:19,backgroundColor:'rgba(123,97,255,0.1)',alignItems:'center',justifyContent:'center'},
-  navTxt:         {fontSize:16,fontWeight:'700',color:'#1A1A2E'},
-  monthTitle:     {fontSize:17,fontWeight:'700',color:'#1A1A2E',letterSpacing:-0.2},
-  summaryCard:    {marginHorizontal:16,marginBottom:14,backgroundColor:'#FFFFFF',borderRadius:18,padding:18,shadowColor:'#7B61FF',shadowOffset:{width:0,height:2},shadowOpacity:0.1,shadowRadius:10,elevation:3},
-  summaryHeading: {fontSize:11,fontWeight:'700',color:'#6E6E8D',marginBottom:12,textTransform:'uppercase',letterSpacing:0.8},
+  navBtn:         {width:38,height:38,borderRadius:19,backgroundColor:'rgba(8,117,111,0.1)',alignItems:'center',justifyContent:'center'},
+  navTxt:         {fontSize:16,fontFamily: 'ManropeBold',color:'#12283E'},
+  monthTitle:     {fontSize:17,fontFamily: 'ManropeBold',color:'#12283E',letterSpacing:-0.2},
+  summaryCard:    {marginHorizontal:16,marginBottom:14,backgroundColor:'#FFFFFF',borderRadius:18,padding:18,borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43',shadowOffset:{width:0,height:2},shadowOpacity:0.07,shadowRadius:10,elevation:3},
+  summaryHeading: {fontSize:11,fontFamily: 'ManropeBold',color:'#566B7D',marginBottom:12,textTransform:'uppercase',letterSpacing:0.8},
   summaryRow:     {flexDirection:'row'},
   sumItem:        {flex:1,alignItems:'center'},
-  sumLabel:       {fontSize:11,color:'#6E6E8D',marginBottom:3,fontWeight:'500'},
-  sumVal:         {fontSize:16,fontWeight:'800'},
+  sumLabel:       {fontSize:11,color:'#566B7D',marginBottom:3,fontFamily: 'ManropeSemiBold'},
+  sumVal:         {fontSize:16,fontFamily: 'ManropeExtraBold'},
   empty:          {alignItems:'center',marginTop:72},
-  emptyTxt:       {fontSize:17,fontWeight:'700',color:'#6E6E8D'},
-  emptyHint:      {fontSize:13,color:'#9B98C0',marginTop:8,fontWeight:'500'},
+  emptyTxt:       {fontSize:17,fontFamily: 'ManropeBold',color:'#566B7D'},
+  emptyHint:      {fontSize:13,color:'#607487',marginTop:8,fontFamily: 'ManropeSemiBold'},
 });
 
 const ec=StyleSheet.create({
-  card:        {marginHorizontal:16,marginBottom:12,backgroundColor:'#FFFFFF',borderRadius:18,padding:18,shadowColor:'#7B61FF',shadowOffset:{width:0,height:2},shadowOpacity:0.1,shadowRadius:10,elevation:3},
+  card:        {marginHorizontal:16,marginBottom:12,backgroundColor:'#FFFFFF',borderRadius:18,padding:18,borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43',shadowOffset:{width:0,height:2},shadowOpacity:0.07,shadowRadius:10,elevation:3},
   topRow:      {flexDirection:'row',alignItems:'flex-start',marginBottom:12},
-  name:        {fontSize:17,fontWeight:'800',color:'#1A1A2E',letterSpacing:-0.2},
-  role:        {fontSize:13,color:'#6E6E8D',marginTop:3,fontWeight:'500'},
-  phone:       {fontSize:12,color:'#9B98C0',marginTop:2},
+  name:        {fontSize:17,fontFamily: 'ManropeExtraBold',color:'#12283E',letterSpacing:-0.2},
+  role:        {fontSize:13,color:'#566B7D',marginTop:3,fontFamily: 'ManropeSemiBold'},
+  phone:       {fontFamily: 'Manrope', fontSize:12,color:'#607487',marginTop:2},
   salaryBadge: {alignItems:'flex-end'},
-  salaryAmt:   {fontSize:17,fontWeight:'800',color:'#7B61FF'},
-  salaryLabel: {fontSize:11,color:'#9B98C0',fontWeight:'500'},
+  salaryAmt:   {fontSize:17,fontFamily: 'ManropeExtraBold',color:'#08756F'},
+  salaryLabel: {fontSize:11,color:'#607487',fontFamily: 'ManropeSemiBold'},
   attRow:      {flexDirection:'row',gap:8,marginBottom:12},
   attChip:     {flex:1,alignItems:'center',paddingVertical:8,borderRadius:12},
-  attNum:      {fontSize:17,fontWeight:'800'},
-  attLbl:      {fontSize:10,fontWeight:'600',marginTop:2,letterSpacing:0.2},
-  finRow:      {flexDirection:'row',borderTopWidth:1,borderTopColor:'rgba(123,97,255,0.1)',paddingTop:12},
+  attNum:      {fontSize:17,fontFamily: 'ManropeExtraBold'},
+  attLbl:      {fontSize:10,fontFamily: 'ManropeSemiBold',marginTop:2,letterSpacing:0.2},
+  finRow:      {flexDirection:'row',borderTopWidth:1,borderTopColor:'rgba(8,117,111,0.1)',paddingTop:12},
   finItem:     {flex:1,alignItems:'center'},
-  finLabel:    {fontSize:11,color:'#6E6E8D',fontWeight:'500'},
-  finVal:      {fontSize:15,fontWeight:'800',marginTop:3},
+  finLabel:    {fontSize:11,color:'#566B7D',fontFamily: 'ManropeSemiBold'},
+  finVal:      {fontSize:15,fontFamily: 'ManropeExtraBold',marginTop:3},
 });
 
 const att=StyleSheet.create({
   container:  {marginTop:8},
   header:     {flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8},
-  navBtn:     {width:30,height:30,borderRadius:15,backgroundColor:'rgba(123,97,255,0.1)',alignItems:'center',justifyContent:'center'},
-  navTxt:     {fontSize:14,fontWeight:'700',color:'#1A1A2E'},
-  title:      {fontSize:14,fontWeight:'700',color:'#1A1A2E'},
+  navBtn:     {width:30,height:30,borderRadius:15,backgroundColor:'rgba(8,117,111,0.1)',alignItems:'center',justifyContent:'center'},
+  navTxt:     {fontSize:14,fontFamily: 'ManropeBold',color:'#12283E'},
+  title:      {fontSize:14,fontFamily: 'ManropeBold',color:'#12283E'},
   dayRow:     {flexDirection:'row',marginBottom:4},
-  dayName:    {flex:1,textAlign:'center',fontSize:11,fontWeight:'700',color:'#9B98C0'},
+  dayName:    {flex:1,textAlign:'center',fontSize:11,fontFamily: 'ManropeBold',color:'#607487'},
   weekRow:    {flexDirection:'row',marginBottom:2},
   cell:       {flex:1,aspectRatio:1,alignItems:'center',justifyContent:'center',borderRadius:6,borderWidth:1,borderColor:'transparent',margin:1},
-  todayCell:  {borderColor:'#7B61FF',borderWidth:1.5},
-  dayNum:     {fontSize:12,fontWeight:'600',color:'#1A1A2E'},
-  todayNum:   {color:'#7B61FF',fontWeight:'800'},
-  statusLbl:  {fontSize:9,fontWeight:'700',marginTop:1},
+  todayCell:  {borderColor:'#08756F',borderWidth:1.5},
+  dayNum:     {fontSize:12,fontFamily: 'ManropeSemiBold',color:'#12283E'},
+  todayNum:   {color:'#08756F',fontFamily: 'ManropeExtraBold'},
+  statusLbl:  {fontSize:9,fontFamily: 'ManropeBold',marginTop:1},
   legend:     {flexDirection:'row',justifyContent:'center',gap:12,marginTop:10,flexWrap:'wrap'},
   legendItem: {flexDirection:'row',alignItems:'center',gap:4},
   legendDot:  {width:8,height:8,borderRadius:4},
-  legendTxt:  {fontSize:11,color:'#6E6E8D'},
+  legendTxt:  {fontFamily: 'Manrope', fontSize:11,color:'#566B7D'},
 });
 
 const sh=StyleSheet.create({
   overlay:   {flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,0.55)'},
-  sheet:     {backgroundColor:'#FFFFFF',borderTopLeftRadius:28,borderTopRightRadius:28,paddingHorizontal:20,paddingBottom:0},
-  handle:    {width:44,height:4,backgroundColor:'rgba(123,97,255,0.15)',borderRadius:2,alignSelf:'center',marginTop:14,marginBottom:10},
+  sheet:     { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor:'#FFFFFF',borderTopLeftRadius:28,borderTopRightRadius:28,paddingHorizontal:20,paddingBottom:0},
+  handle:    {width:44,height:4,backgroundColor:'rgba(8,117,111,0.15)',borderRadius:2,alignSelf:'center',marginTop:14,marginBottom:10},
   header:    {flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:18},
-  title:     {fontSize:20,fontWeight:'800',color:'#1A1A2E',letterSpacing:-0.3},
-  close:     {fontSize:18,color:'#9B98C0',padding:4},
-  label:     {fontSize:11,fontWeight:'700',color:'#6E6E8D',marginTop:16,marginBottom:7,textTransform:'uppercase',letterSpacing:0.8},
-  input:     {backgroundColor:'#F7F5FF',borderRadius:14,borderWidth:1,borderColor:'rgba(123,97,255,0.15)',paddingHorizontal:16,paddingVertical:13,fontSize:14,color:'#1A1A2E'},
+  title:     {fontSize:20,fontFamily: 'ManropeExtraBold',color:'#12283E',letterSpacing:-0.3},
+  close:     {fontSize:18,color:'#607487',padding:4},
+  label:     {fontSize:11,fontFamily: 'ManropeBold',color:'#566B7D',marginTop:16,marginBottom:7,textTransform:'uppercase',letterSpacing:0.8},
+  input:     {backgroundColor:'#F6F9FB',borderRadius:14,borderWidth:1,borderColor:'rgba(8,117,111,0.15)',paddingHorizontal:16,paddingVertical:13,fontFamily: 'Manrope', fontSize:14,color:'#12283E'},
   actionRow: {flexDirection:'row',gap:12,marginTop:22},
-  cancelBtn: {flex:1,paddingVertical:15,borderRadius:14,borderWidth:1.5,borderColor:'rgba(123,97,255,0.2)',alignItems:'center'},
-  cancelTxt: {fontSize:15,fontWeight:'700',color:'#9B98C0'},
-  saveBtn:   {flex:2,paddingVertical:15,borderRadius:14,backgroundColor:'#7B61FF',alignItems:'center'},
-  saveTxt:   {fontSize:15,fontWeight:'700',color:'#fff'},
+  cancelBtn: {flex:1,paddingVertical:15,borderRadius:14,borderWidth:1.5,borderColor:'rgba(8,117,111,0.2)',alignItems:'center'},
+  cancelTxt: {fontSize:15,fontFamily: 'ManropeBold',color:'#607487'},
+  saveBtn:   {flex:2,paddingVertical:15,borderRadius:11,backgroundColor:'#08756F',alignItems:'center'},
+  saveTxt:   {fontSize:15,fontFamily: 'ManropeBold',color:'#fff'},
 });
 
 const det=StyleSheet.create({
   overlay:        {flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,0.55)'},
-  sheet:          {backgroundColor:'#EEF0FF',borderTopLeftRadius:28,borderTopRightRadius:28,paddingBottom:0},
-  handle:         {width:44,height:4,backgroundColor:'rgba(123,97,255,0.15)',borderRadius:2,alignSelf:'center',marginTop:14,marginBottom:4},
+  sheet:          { width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor:'#F1F5F7',borderTopLeftRadius:28,borderTopRightRadius:28,paddingBottom:0},
+  handle:         {width:44,height:4,backgroundColor:'rgba(8,117,111,0.15)',borderRadius:2,alignSelf:'center',marginTop:14,marginBottom:4},
   titleRow:       {flexDirection:'row',alignItems:'flex-start',paddingHorizontal:18,paddingTop:8,paddingBottom:10},
-  title:          {fontSize:21,fontWeight:'800',color:'#1A1A2E',letterSpacing:-0.3},
-  subtitle:       {fontSize:13,color:'#6E6E8D',marginTop:3,fontWeight:'500'},
-  period:         {fontSize:11,color:'#9B98C0',marginTop:2,fontWeight:'500'},
-  editBtn:        {backgroundColor:'rgba(123,97,255,0.1)',borderRadius:22,paddingHorizontal:16,paddingVertical:8,marginTop:4},
-  editBtnTxt:     {fontSize:13,fontWeight:'700',color:'#7B61FF'},
+  title:          {fontSize:21,fontFamily: 'ManropeExtraBold',color:'#12283E',letterSpacing:-0.3},
+  subtitle:       {fontSize:13,color:'#566B7D',marginTop:3,fontFamily: 'ManropeSemiBold'},
+  period:         {fontSize:11,color:'#607487',marginTop:2,fontFamily: 'ManropeSemiBold'},
+  editBtn:        {backgroundColor:'rgba(8,117,111,0.1)',borderRadius:22,paddingHorizontal:16,paddingVertical:8,marginTop:4},
+  editBtnTxt:     {fontSize:13,fontFamily: 'ManropeBold',color:'#08756F'},
   chipRow:        {flexDirection:'row',gap:8,paddingHorizontal:16,marginBottom:10},
-  chip:           {flex:1,backgroundColor:'#FFFFFF',borderRadius:14,padding:12,alignItems:'center',borderWidth:1,borderColor:'rgba(123,97,255,0.12)',shadowColor:'#7B61FF',shadowOffset:{width:0,height:1},shadowOpacity:0.08,shadowRadius:4,elevation:1},
-  chipLabel:      {fontSize:10,color:'#6E6E8D',marginBottom:3,fontWeight:'600',letterSpacing:0.2},
-  chipVal:        {fontSize:14,fontWeight:'800',color:'#1A1A2E'},
-  card:           {marginHorizontal:16,marginBottom:12,backgroundColor:'#FFFFFF',borderRadius:18,padding:18,shadowColor:'#7B61FF',shadowOffset:{width:0,height:2},shadowOpacity:0.08,shadowRadius:8,elevation:2},
-  cardTitle:      {fontSize:15,fontWeight:'800',color:'#1A1A2E',marginBottom:3,letterSpacing:-0.2},
-  cardHint:       {fontSize:11,color:'#6E6E8D',marginBottom:10,fontWeight:'500'},
+  chip:           {flex:1,backgroundColor:'#FFFFFF',borderRadius:14,padding:12,alignItems:'center',borderWidth:1,borderColor:'rgba(8,117,111,0.12)',shadowColor: '#102B43',shadowOffset:{width:0,height:1},shadowOpacity:0.08,shadowRadius:4,elevation:1},
+  chipLabel:      {fontSize:10,color:'#566B7D',marginBottom:3,fontFamily: 'ManropeSemiBold',letterSpacing:0.2},
+  chipVal:        {fontSize:14,fontFamily: 'ManropeExtraBold',color:'#12283E'},
+  card:           {marginHorizontal:16,marginBottom:12,backgroundColor:'#FFFFFF',borderRadius:18,padding:18,borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43',shadowOffset:{width:0,height:2},shadowOpacity:0.08,shadowRadius:8,elevation:2},
+  cardTitle:      {fontSize:15,fontFamily: 'ManropeExtraBold',color:'#12283E',marginBottom:3,letterSpacing:-0.2},
+  cardHint:       {fontSize:11,color:'#566B7D',marginBottom:10,fontFamily: 'ManropeSemiBold'},
   attCountRow:    {flexDirection:'row',gap:8,marginTop:14},
   attCountChip:   {flex:1,alignItems:'center',paddingVertical:10,borderRadius:14,borderWidth:1},
-  attCountNum:    {fontSize:19,fontWeight:'800'},
-  attCountLabel:  {fontSize:9,fontWeight:'700',marginTop:2,letterSpacing:0.3},
-  earnedBox:      {backgroundColor:'#F7F5FF',borderRadius:14,padding:14,borderWidth:1,borderColor:'rgba(123,97,255,0.12)',marginTop:14},
+  attCountNum:    {fontSize:19,fontFamily: 'ManropeExtraBold'},
+  attCountLabel:  {fontSize:9,fontFamily: 'ManropeBold',marginTop:2,letterSpacing:0.3},
+  earnedBox:      {backgroundColor:'#F6F9FB',borderRadius:14,padding:14,borderWidth:1,borderColor:'rgba(8,117,111,0.12)',marginTop:14},
   earnedRow:      {flexDirection:'row',justifyContent:'space-between',paddingVertical:5},
-  earnedLabel:    {fontSize:13,color:'#6E6E8D',fontWeight:'500'},
-  earnedVal:      {fontSize:13,fontWeight:'600',color:'#1A1A2E'},
-  emptyHint:      {fontSize:13,color:'#9B98C0',fontStyle:'italic',paddingVertical:10},
-  cashItem:       {flexDirection:'row',alignItems:'center',gap:10,paddingVertical:12,borderBottomWidth:1,borderBottomColor:'rgba(123,97,255,0.08)'},
+  earnedLabel:    {fontSize:13,color:'#566B7D',fontFamily: 'ManropeSemiBold'},
+  earnedVal:      {fontSize:13,fontFamily: 'ManropeSemiBold',color:'#12283E'},
+  emptyHint:      {fontFamily: 'Manrope', fontSize:13,color:'#607487',fontStyle:'italic',paddingVertical:10},
+  cashItem:       {flexDirection:'row',alignItems:'center',gap:10,paddingVertical:12,borderBottomWidth:1,borderBottomColor:'rgba(8,117,111,0.08)'},
   cashDot:        {width:9,height:9,borderRadius:5,flexShrink:0},
-  cashNote:       {fontSize:13,fontWeight:'600',color:'#1A1A2E'},
-  cashMeta:       {fontSize:11,color:'#9B98C0',marginTop:2,fontWeight:'500'},
-  cashAmt:        {fontSize:15,fontWeight:'800'},
+  cashNote:       {fontSize:13,fontFamily: 'ManropeSemiBold',color:'#12283E'},
+  cashMeta:       {fontSize:11,color:'#607487',marginTop:2,fontFamily: 'ManropeSemiBold'},
+  cashAmt:        {fontSize:15,fontFamily: 'ManropeExtraBold'},
   delBtn:         {padding:4},
-  delTxt:         {fontSize:12,color:'#EF4444'},
-  inputLabel:     {fontSize:11,fontWeight:'700',color:'#6E6E8D',marginTop:14,marginBottom:7,textTransform:'uppercase',letterSpacing:0.8},
+  delTxt:         {fontFamily: 'Manrope', fontSize:12,color:'#EF4444'},
+  inputLabel:     {fontSize:11,fontFamily: 'ManropeBold',color:'#566B7D',marginTop:14,marginBottom:7,textTransform:'uppercase',letterSpacing:0.8},
   typeRow:        {flexDirection:'row',gap:8,marginBottom:6,flexWrap:'wrap'},
-  typeChip:       {paddingHorizontal:14,paddingVertical:9,borderRadius:22,borderWidth:1.5,borderColor:'rgba(123,97,255,0.2)',backgroundColor:'#F7F5FF'},
-  typeChipActive: {backgroundColor:'#7B61FF',borderColor:'#7B61FF'},
-  typeChipTxt:    {fontSize:13,fontWeight:'600',color:'#6E6E8D'},
-  input:          {backgroundColor:'#F7F5FF',borderRadius:14,borderWidth:1,borderColor:'rgba(123,97,255,0.15)',paddingHorizontal:16,paddingVertical:13,fontSize:14,color:'#1A1A2E'},
-  actionBtn:      {backgroundColor:'#7B61FF',borderRadius:16,paddingVertical:15,alignItems:'center'},
-  actionBtnTxt:   {fontSize:15,fontWeight:'700',color:'#fff'},
-  summaryBlock:   {backgroundColor:'#F7F5FF',borderRadius:14,padding:14,borderWidth:1,borderColor:'rgba(123,97,255,0.12)'},
-  sumRow:         {flexDirection:'row',justifyContent:'space-between',paddingVertical:7,borderBottomWidth:1,borderBottomColor:'rgba(123,97,255,0.08)'},
-  sumLabel:       {fontSize:13,color:'#6E6E8D',flex:1,fontWeight:'500'},
-  sumVal:         {fontSize:13,fontWeight:'600',color:'#1A1A2E'},
-  sumTotalRow:    {borderBottomWidth:0,borderTopWidth:2,borderTopColor:'rgba(123,97,255,0.15)',marginTop:4,paddingTop:12},
-  sumTotalLabel:  {fontSize:14,fontWeight:'800',color:'#1A1A2E',flex:1},
-  sumTotalVal:    {fontSize:17,fontWeight:'800'},
+  typeChip:       {paddingHorizontal:14,paddingVertical:9,borderRadius:22,borderWidth:1.5,borderColor:'rgba(8,117,111,0.2)',backgroundColor:'#F6F9FB'},
+  typeChipActive: {backgroundColor:'#08756F',borderColor:'#08756F'},
+  typeChipTxt:    {fontSize:13,fontFamily: 'ManropeSemiBold',color:'#566B7D'},
+  input:          {backgroundColor:'#F6F9FB',borderRadius:14,borderWidth:1,borderColor:'rgba(8,117,111,0.15)',paddingHorizontal:16,paddingVertical:13,fontFamily: 'Manrope', fontSize:14,color:'#12283E'},
+  actionBtn:      {backgroundColor:'#08756F',borderRadius:16,paddingVertical:15,alignItems:'center'},
+  actionBtnTxt:   {fontSize:15,fontFamily: 'ManropeBold',color:'#fff'},
+  summaryBlock:   {backgroundColor:'#F6F9FB',borderRadius:14,padding:14,borderWidth:1,borderColor:'rgba(8,117,111,0.12)'},
+  sumRow:         {flexDirection:'row',justifyContent:'space-between',paddingVertical:7,borderBottomWidth:1,borderBottomColor:'rgba(8,117,111,0.08)'},
+  sumLabel:       {fontSize:13,color:'#566B7D',flex:1,fontFamily: 'ManropeSemiBold'},
+  sumVal:         {fontSize:13,fontFamily: 'ManropeSemiBold',color:'#12283E'},
+  sumTotalRow:    {borderBottomWidth:0,borderTopWidth:2,borderTopColor:'rgba(8,117,111,0.15)',marginTop:4,paddingTop:12},
+  sumTotalLabel:  {fontSize:14,fontFamily: 'ManropeExtraBold',color:'#12283E',flex:1},
+  sumTotalVal:    {fontSize:17,fontFamily: 'ManropeExtraBold'},
   pendingBanner:  {marginTop:14,backgroundColor:'#FFF8EC',borderRadius:12,paddingHorizontal:16,paddingVertical:12,borderWidth:1,borderColor:'#FCD34D'},
-  pendingTxt:     {fontSize:13,fontWeight:'700',color:'#D97706',textAlign:'center'},
+  pendingTxt:     {fontSize:13,fontFamily: 'ManropeBold',color:'#D97706',textAlign:'center'},
   deleteBtn:      {marginHorizontal:16,marginTop:10,marginBottom:4,paddingVertical:15,borderRadius:16,borderWidth:1.5,borderColor:'#EF4444',alignItems:'center'},
-  deleteBtnTxt:   {fontSize:14,fontWeight:'700',color:'#EF4444'},
+  deleteBtnTxt:   {fontSize:14,fontFamily: 'ManropeBold',color:'#EF4444'},
 });

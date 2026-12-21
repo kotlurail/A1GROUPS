@@ -1,16 +1,16 @@
+import Modal from '../../lib/TabModal';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
-  View, Text, ScrollView, TouchableOpacity, Modal, TextInput,
+  BackHandler, View, Text, ScrollView, TouchableOpacity, TextInput,
   StyleSheet, Platform, Alert, Dimensions, KeyboardAvoidingView, StatusBar,
 } from 'react-native';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { inventoryApi, rentalsApi } from '../../lib/api';
 
-const W = Dimensions.get('window').width;
 const SHEET_MAX_H = Dimensions.get('window').height * 0.88;
 const TODAY = '2026-05-14';
 
@@ -137,8 +137,8 @@ const emptyIF = (): InvForm => ({
 });
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
-const LT = {bg:'#EEF0FF', card:'#FFFFFF', text:'#1A1A2E', sub:'#6E6E8D', border:'rgba(123,97,255,0.12)', nav:'#FFFFFF', input:'#F7F5FF'};
-const DK = {bg:'#12102B', card:'#1E1B3A', text:'#F0EDFF', sub:'#9B98C0', border:'rgba(123,97,255,0.2)',  nav:'#1E1B3A', input:'#12102B'};
+const LT = {bg:'#F1F5F7', card:'#FFFFFF', text:'#12283E', sub:'#566B7D', border:'rgba(8,117,111,0.12)', nav:'#FFFFFF', input:'#F6F9FB'};
+const DK = {bg:'#0B1929', card:'#14283B', text:'#F1FAFC', sub:'#AEC3D3', border:'rgba(8,117,111,0.2)',  nav:'#14283B', input:'#0B1929'};
 
 // ─── SelectField ──────────────────────────────────────────────────────────────
 function Sel({label,value,options,onChange,isDark,ph}:{label?:string;value:string;options:string[];onChange(v:string):void;isDark:boolean;ph?:string}) {
@@ -161,7 +161,7 @@ function Sel({label,value,options,onChange,isDark,ph}:{label?:string;value:strin
             <ScrollView style={{maxHeight:220}}>
               {fil.map(o=>(
                 <TouchableOpacity key={o} style={ss.selOpt} onPress={()=>{onChange(o);setOpen(false);}}>
-                  <Text style={{color:value===o?'#6C63FF':t.text,fontWeight:value===o?'700':'400'}}>{o}</Text>
+                  <Text style={{color:value===o?'#08756F':t.text,fontWeight:value===o?'700':'400'}}>{o}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -192,14 +192,16 @@ function DF({label,value,onChange,isDark}:{label:string;value:string;onChange(v:
 }
 
 // ─── SummaryCard ──────────────────────────────────────────────────────────────
-function SCard({title,value,sub,color,icon,isDark}:{title:string;value:string;sub:string;color:string;icon:string;isDark:boolean}) {
+function SCard({title,value,sub,color,icon,isDark,overview}:{overview?:boolean;title:string;value:string;sub:string;color:string;icon:string;isDark:boolean}) {
   const t=isDark?DK:LT;
+  const {width}=useWindowDimensions();
+  const columns=overview ? (width >= 1320 ? 6 : width >= 620 ? 3 : 2) : (width >= 720 ? 4 : 2);
   return (
-    <View style={[ss.sCard,{backgroundColor:t.card,borderColor:t.border}]}>
-      <View style={[ss.sIcon,{backgroundColor:color+'20'}]}><Text style={{fontSize:18}}>{icon}</Text></View>
+    <View style={[ss.sCard,{flexBasis: columns===6 ? '14%' : columns===4 ? '22%' : columns===3 ? '30%' : '45%' },{backgroundColor:t.card,borderColor:t.border}]}>
+      <View style={[ss.sIcon,{backgroundColor:color+'20'}]}><Text style={{fontFamily:'Feather',fontSize:18,color}}>{icon}</Text></View>
       <Text style={[ss.sTitle,{color:t.sub}]}>{title}</Text>
-      <Text style={[ss.sVal,{color}]}>{value}</Text>
-      {!!sub&&<Text style={{color:t.sub,fontSize:10,marginTop:1}}>{sub}</Text>}
+      <Text style={[ss.sVal,{color:t.text}]}>{value}</Text>
+      {!!sub&&<Text style={{color:t.sub,fontSize:11,marginTop:2}}>{sub}</Text>}
     </View>
   );
 }
@@ -212,7 +214,7 @@ function HBar({label,value,max,color,isDark}:{label:string;value:number;max:numb
     <View style={{marginBottom:9}}>
       <View style={{flexDirection:'row',justifyContent:'space-between',marginBottom:3}}>
         <Text style={{color:t.text,fontSize:12}} numberOfLines={1}>{label}</Text>
-        <Text style={{color,fontSize:12,fontWeight:'600'}}>{value}</Text>
+        <Text style={{color,fontSize:12,fontFamily: 'ManropeSemiBold'}}>{value}</Text>
       </View>
       <View style={{height:6,backgroundColor:t.border,borderRadius:3}}>
         <View style={{height:6,width:`${pct}%` as any,backgroundColor:color,borderRadius:3}}/>
@@ -258,7 +260,7 @@ const SC: Record<ReturnSt,string> = {pending:'#e74c3c',partial:'#f39c12',returne
 function Badge({status}:{status:ReturnSt}) {
   return (
     <View style={{backgroundColor:SC[status]+'20',paddingHorizontal:8,paddingVertical:3,borderRadius:6}}>
-      <Text style={{color:SC[status],fontSize:10,fontWeight:'700'}}>{status.charAt(0).toUpperCase()+status.slice(1)}</Text>
+      <Text style={{color:SC[status],fontSize:10,fontFamily: 'ManropeBold'}}>{status.charAt(0).toUpperCase()+status.slice(1)}</Text>
     </View>
   );
 }
@@ -317,7 +319,7 @@ function RentalModal({visible,form,setForm,onSave,onClose,isDark,isEdit,inv,entr
                 return (
                   <View key={idx} style={[ss.itemRow,{backgroundColor:t.card,borderColor:t.border}]}>
                     <View style={{flexDirection:'row',alignItems:'center',marginBottom:8}}>
-                      <Text style={{color:t.text,fontWeight:'700',fontSize:13}}>Item #{idx+1}</Text>
+                      <Text style={{color:t.text,fontFamily: 'ManropeBold',fontSize:13}}>Item #{idx+1}</Text>
                       <View style={{flex:1}}/>
                       {form.items.length>1&&(
                         <TouchableOpacity onPress={()=>setForm({...form,items:form.items.filter((_,i)=>i!==idx)})}>
@@ -334,7 +336,7 @@ function RentalModal({visible,form,setForm,onSave,onClose,isDark,isEdit,inv,entr
                     {selItem&&(
                       <View style={{flexDirection:'row',gap:8,marginBottom:8,flexWrap:'wrap'}}>
                         <Text style={{color:t.sub,fontSize:11}}>📍 {selItem.venue}</Text>
-                        <Text style={{color:avail<5?'#e74c3c':'#27ae60',fontSize:11,fontWeight:'700'}}>● Available: {avail}</Text>
+                        <Text style={{color:avail<5?'#e74c3c':'#27ae60',fontSize:11,fontFamily: 'ManropeBold'}}>● Available: {avail}</Text>
                       </View>
                     )}
                     <View style={{flexDirection:'row',gap:8}}>
@@ -349,22 +351,22 @@ function RentalModal({visible,form,setForm,onSave,onClose,isDark,isEdit,inv,entr
                           value={ri.pricePerItem} onChangeText={v=>upRI(idx,{pricePerItem:v})} keyboardType="numeric" placeholder="0" placeholderTextColor={t.sub}/>
                       </View>
                     </View>
-                    {rowTotal>0&&<Text style={{color:'#6C63FF',fontWeight:'700',fontSize:12,textAlign:'right',marginBottom:6}}>{fmt(rowTotal)}</Text>}
+                    {rowTotal>0&&<Text style={{color:'#08756F',fontFamily: 'ManropeBold',fontSize:12,textAlign:'right',marginBottom:6}}>{fmt(rowTotal)}</Text>}
                     <Sel label="Condition" value={ri.returnCond} options={CONDITIONS} onChange={v=>upRI(idx,{returnCond:v as ItemCond})} isDark={isDark}/>
                     <View style={{height:4}}/>
                   </View>
                 );
               })}
-              <TouchableOpacity style={[ss.addItemBtn,{borderColor:'#6C63FF'}]} onPress={()=>setForm({...form,items:[...form.items,emptyRI()]})}>
-                <Text style={{color:'#6C63FF',fontWeight:'700'}}>+ Add Item</Text>
+              <TouchableOpacity style={[ss.addItemBtn,{borderColor:'#08756F'}]} onPress={()=>setForm({...form,items:[...form.items,emptyRI()]})}>
+                <Text style={{color:'#08756F',fontFamily: 'ManropeBold'}}>+ Add Item</Text>
               </TouchableOpacity>
               {grandTotal>0&&(
-                <View style={[ss.totalBox,{backgroundColor:'#6C63FF15',borderColor:'#6C63FF40'}]}>
-                  <Text style={{color:'#6C63FF',fontSize:13}}>Grand Total</Text>
-                  <Text style={{color:'#6C63FF',fontSize:22,fontWeight:'800'}}>{fmt(grandTotal)}</Text>
+                <View style={[ss.totalBox,{backgroundColor:'#08756F15',borderColor:'#08756F40'}]}>
+                  <Text style={{color:'#08756F',fontSize:13}}>Grand Total</Text>
+                  <Text style={{color:'#08756F',fontSize:22,fontFamily: 'ManropeExtraBold'}}>{fmt(grandTotal)}</Text>
                 </View>
               )}
-              <TouchableOpacity style={[ss.saveBtn,{backgroundColor:'#6C63FF'}]} onPress={onSave}>
+              <TouchableOpacity style={[ss.saveBtn,{backgroundColor:'#08756F'}]} onPress={onSave}>
                 <Text style={ss.saveTxt}>{isEdit?'Update Rental':'Create Rental Entry'}</Text>
               </TouchableOpacity>
               <View style={{height:24}}/>
@@ -404,11 +406,11 @@ function ReturnModal({entry,onClose,onUpdate,isDark}:{entry:RentalEntry|null;onC
                 const pending=ri.qtyGiven-ri.qtyReturned;
                 return (
                   <View key={idx} style={[ss.itemRow,{backgroundColor:t.card,borderColor:t.border}]}>
-                    <Text style={{color:t.text,fontWeight:'700',marginBottom:6,fontSize:13}}>{ri.itemName}</Text>
+                    <Text style={{color:t.text,fontFamily: 'ManropeBold',marginBottom:6,fontSize:13}}>{ri.itemName}</Text>
                     <View style={{flexDirection:'row',gap:12,marginBottom:8}}>
-                      <Text style={{color:t.sub,fontSize:11}}>Given: <Text style={{fontWeight:'700',color:t.text}}>{ri.qtyGiven}</Text></Text>
-                      <Text style={{color:t.sub,fontSize:11}}>Returned: <Text style={{fontWeight:'700',color:'#27ae60'}}>{ri.qtyReturned}</Text></Text>
-                      <Text style={{color:t.sub,fontSize:11}}>Pending: <Text style={{fontWeight:'700',color:pending>0?'#e74c3c':'#27ae60'}}>{pending}</Text></Text>
+                      <Text style={{color:t.sub,fontSize:11}}>Given: <Text style={{fontFamily: 'ManropeBold',color:t.text}}>{ri.qtyGiven}</Text></Text>
+                      <Text style={{color:t.sub,fontSize:11}}>Returned: <Text style={{fontFamily: 'ManropeBold',color:'#27ae60'}}>{ri.qtyReturned}</Text></Text>
+                      <Text style={{color:t.sub,fontSize:11}}>Pending: <Text style={{fontFamily: 'ManropeBold',color:pending>0?'#e74c3c':'#27ae60'}}>{pending}</Text></Text>
                     </View>
                     <View style={{flexDirection:'row',gap:6,marginBottom:10}}>
                       {RETURN_STS.map(rs=>(
@@ -420,7 +422,7 @@ function ReturnModal({entry,onClose,onUpdate,isDark}:{entry:RentalEntry|null;onC
                             if(rs==='pending') qr=0;
                             upItem(idx,{returnStatus:rs,qtyReturned:qr});
                           }}>
-                          <Text style={{color:ri.returnStatus===rs?'#fff':SC[rs],fontSize:10,fontWeight:'700'}}>
+                          <Text style={{color:ri.returnStatus===rs?'#fff':SC[rs],fontSize:10,fontFamily: 'ManropeBold'}}>
                             {rs.charAt(0).toUpperCase()+rs.slice(1)}
                           </Text>
                         </TouchableOpacity>
@@ -489,7 +491,7 @@ function ViewModal({entry,onClose,onEdit,onReturn,isDark,onPrint}:{entry:RentalE
           <ScrollView showsVerticalScrollIndicator={false}>
             <View style={[ss.detailBlock,{backgroundColor:SC[st]+'10',borderColor:SC[st]+'30'}]}>
               <Badge status={st}/>
-              <Text style={{color:t.text,fontSize:24,fontWeight:'800',marginTop:6}}>{fmt(total)}</Text>
+              <Text style={{color:t.text,fontSize:24,fontFamily: 'ManropeExtraBold',marginTop:6}}>{fmt(total)}</Text>
               <Text style={{color:t.sub,fontSize:12}}>{entry.eventType} · {entry.venueLocation}</Text>
             </View>
             {([['Event Date',entry.eventDate],['Return Date',entry.returnDate||'—'],['Venue',entry.venueLocation],
@@ -503,15 +505,15 @@ function ViewModal({entry,onClose,onEdit,onReturn,isDark,onPrint}:{entry:RentalE
             {entry.items.map((ri,i)=>(
               <View key={i} style={[ss.viewItemRow,{backgroundColor:t.card,borderColor:t.border}]}>
                 <View style={{flexDirection:'row',alignItems:'center',marginBottom:4}}>
-                  <Text style={{color:t.text,fontWeight:'600',flex:1,fontSize:13}}>{ri.itemName}</Text>
+                  <Text style={{color:t.text,fontFamily: 'ManropeSemiBold',flex:1,fontSize:13}}>{ri.itemName}</Text>
                   <Badge status={ri.returnStatus}/>
                 </View>
                 <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
-                  <Text style={{color:t.sub,fontSize:11}}>Given: <Text style={{color:t.text,fontWeight:'600'}}>{ri.qtyGiven}</Text></Text>
-                  <Text style={{color:t.sub,fontSize:11}}>Returned: <Text style={{color:t.text,fontWeight:'600'}}>{ri.qtyReturned}</Text></Text>
-                  <Text style={{color:t.sub,fontSize:11}}>Price: <Text style={{color:'#6C63FF',fontWeight:'600'}}>{fmt(ri.pricePerItem)}</Text></Text>
-                  <Text style={{color:t.sub,fontSize:11}}>Total: <Text style={{color:'#6C63FF',fontWeight:'700'}}>{fmt(ri.qtyGiven*ri.pricePerItem)}</Text></Text>
-                  {ri.penalty>0&&<Text style={{color:'#e74c3c',fontSize:11,fontWeight:'600'}}>Penalty: {fmt(ri.penalty)}</Text>}
+                  <Text style={{color:t.sub,fontSize:11}}>Given: <Text style={{color:t.text,fontFamily: 'ManropeSemiBold'}}>{ri.qtyGiven}</Text></Text>
+                  <Text style={{color:t.sub,fontSize:11}}>Returned: <Text style={{color:t.text,fontFamily: 'ManropeSemiBold'}}>{ri.qtyReturned}</Text></Text>
+                  <Text style={{color:t.sub,fontSize:11}}>Price: <Text style={{color:'#08756F',fontFamily: 'ManropeSemiBold'}}>{fmt(ri.pricePerItem)}</Text></Text>
+                  <Text style={{color:t.sub,fontSize:11}}>Total: <Text style={{color:'#08756F',fontFamily: 'ManropeBold'}}>{fmt(ri.qtyGiven*ri.pricePerItem)}</Text></Text>
+                  {ri.penalty>0&&<Text style={{color:'#e74c3c',fontSize:11,fontFamily: 'ManropeSemiBold'}}>Penalty: {fmt(ri.penalty)}</Text>}
                 </View>
                 {!!ri.damageNotes&&<Text style={{color:'#e74c3c',fontSize:11,marginTop:4}}>⚠ {ri.damageNotes}</Text>}
               </View>
@@ -583,7 +585,7 @@ function InvModal({visible,form,setForm,onSave,onClose,isDark,isEdit}:{
               <Text style={[ss.label,{color:t.sub}]}>Notes</Text>
               <TextInput style={[ss.inp,{backgroundColor:t.card,borderColor:t.border,color:t.text,height:60,textAlignVertical:'top'}]}
                 value={form.notes} onChangeText={v=>setForm({...form,notes:v})} multiline placeholder="Optional notes..." placeholderTextColor={t.sub}/>
-              <TouchableOpacity style={[ss.saveBtn,{backgroundColor:'#6C63FF'}]} onPress={onSave}>
+              <TouchableOpacity style={[ss.saveBtn,{backgroundColor:'#08756F'}]} onPress={onSave}>
                 <Text style={ss.saveTxt}>{isEdit?'Update Item':'Add Item'}</Text>
               </TouchableOpacity>
               <View style={{height:24}}/>
@@ -612,11 +614,11 @@ function SortModal({visible,current,onSelect,onClose,isDark}:{visible:boolean;cu
             return (
               <TouchableOpacity key={opt.key}
                 style={{flexDirection:'row',alignItems:'center',padding:13,borderRadius:10,marginBottom:6,borderWidth:1,
-                  borderColor:active?'#6C63FF40':t.border,backgroundColor:active?'#6C63FF12':'transparent'}}
+                  borderColor:active?'#08756F40':t.border,backgroundColor:active?'#08756F12':'transparent'}}
                 onPress={()=>{onSelect(opt.key);onClose();}}>
                 <Text style={{fontSize:17,marginRight:12}}>{opt.icon}</Text>
-                <Text style={{color:active?'#6C63FF':t.text,fontWeight:active?'700':'400',fontSize:14,flex:1}}>{opt.label}</Text>
-                {active&&<Text style={{color:'#6C63FF',fontSize:16}}>✓</Text>}
+                <Text style={{color:active?'#08756F':t.text,fontWeight:active?'700':'400',fontSize:14,flex:1}}>{opt.label}</Text>
+                {active&&<Text style={{color:'#08756F',fontSize:16}}>✓</Text>}
               </TouchableOpacity>
             );
           })}
@@ -629,6 +631,7 @@ function SortModal({visible,current,onSelect,onClose,isDark}:{visible:boolean;cu
 // ─── Dashboard View ───────────────────────────────────────────────────────────
 function DashboardView({entries,inv,isDark,onNewRental}:{entries:RentalEntry[];inv:InvItem[];isDark:boolean;onNewRental():void}) {
   const t=isDark?DK:LT;
+  const wideDashboard = useWindowDimensions().width >= 960;
   const totalStock   = inv.reduce((s,i)=>s+i.totalQty,0);
   const totalOut     = entries.reduce((s,e)=>s+e.items.reduce((ss,r)=>ss+Math.max(0,r.qtyGiven-r.qtyReturned),0),0);
   const totalReturned= entries.reduce((s,e)=>s+e.items.reduce((ss,r)=>ss+r.qtyReturned,0),0);
@@ -654,32 +657,38 @@ function DashboardView({entries,inv,isDark,onNewRental}:{entries:RentalEntry[];i
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{paddingBottom:100}}>
       {/* Summary Cards */}
-      <View style={ss.grid}>
-        <SCard title="Total Stock"     value={String(totalStock)}   sub="All items"       color="#6C63FF" icon="🗄"  isDark={isDark}/>
-        <SCard title="Items Out"       value={String(totalOut)}     sub="Currently rented" color="#f39c12" icon="📤" isDark={isDark}/>
-        <SCard title="Returned"        value={String(totalReturned)}sub="All time"         color="#27ae60" icon="✅" isDark={isDark}/>
-        <SCard title="Pending Returns" value={String(pendingItems)} sub={`${pendingCount} entries`} color="#e74c3c" icon="⏳" isDark={isDark}/>
-        <SCard title="Rental Revenue"  value={fmt(totalRev)}        sub="All time"         color="#3498db" icon="💰" isDark={isDark}/>
-        <SCard title="Low Stock Alert" value={String(lowStock)}     sub="Items < 5 avail"  color="#e67e22" icon="⚠️" isDark={isDark}/>
+      <View style={[ss.grid, { gap: 12 }]}>
+        <SCard overview title="Total Stock"     value={String(totalStock)}   sub="All items"       color="#08756F" icon={'\uf125'}  isDark={isDark}/>
+        <SCard overview title="Items Out"       value={String(totalOut)}     sub="Currently rented" color="#f39c12" icon={'\uf117'} isDark={isDark}/>
+        <SCard overview title="Returned"        value={String(totalReturned)}sub="All time"         color="#27ae60" icon={'\uf12c'} isDark={isDark}/>
+        <SCard overview title="Pending Returns" value={String(pendingItems)} sub={`${pendingCount} entries`} color="#e74c3c" icon={'\uf139'} isDark={isDark}/>
+        <SCard overview title="Rental Revenue"  value={fmt(totalRev)}        sub="All time"         color="#3498db" icon={'\uf1f9'} isDark={isDark}/>
+        <SCard overview title="Low Stock Alert" value={String(lowStock)}     sub="Items < 5 avail"  color="#e67e22" icon={'\uf104'} isDark={isDark}/>
       </View>
 
       {/* Quick Add */}
-      <TouchableOpacity style={[ss.quickAdd,{backgroundColor:'#6C63FF'}]} onPress={onNewRental}>
-        <Text style={{color:'#fff',fontWeight:'800',fontSize:15}}>+ New Rental Entry</Text>
+      <TouchableOpacity style={[ss.quickAdd,{backgroundColor:'#08756F'},wideDashboard&&{alignSelf:'flex-end',paddingHorizontal:24,paddingVertical:12,borderRadius:12}]} onPress={onNewRental}>
+        <Text style={{color:'#fff',fontFamily: 'ManropeExtraBold',fontSize:15}}>+ New Rental Entry</Text>
       </TouchableOpacity>
 
+      <View style={{flexDirection:wideDashboard?'row':'column'}}>
+        <View style={wideDashboard && {flex:1}}>
       {/* Monthly Revenue Chart */}
-      <BChart data={[monthRev,[...monthOut.map(v=>v*5)]]} labels={LBLS} colors={['#6C63FF','#27ae60']} title="Monthly Revenue Overview" isDark={isDark}/>
+      <BChart data={[monthRev,[...monthOut.map(v=>v*5)]]} labels={LBLS} colors={['#08756F','#27ae60']} title="Monthly Revenue Overview" isDark={isDark}/>
 
+        </View>
+        <View style={wideDashboard && {flex:1}}>
       {/* Venue Revenue */}
       <View style={[ss.chartCard,{backgroundColor:t.card,borderColor:t.border}]}>
         <Text style={[ss.chartTitle,{color:t.text}]}>Venue-wise Revenue</Text>
         {venueStats.map(v=>(
           <View key={v.v}>
-            <HBar label={v.v} value={v.rev} max={maxRev} color="#6C63FF" isDark={isDark}/>
+            <HBar label={v.v} value={v.rev} max={maxRev} color="#08756F" isDark={isDark}/>
             <Text style={{color:t.sub,fontSize:10,marginBottom:6,marginTop:-6}}>Items currently out: {v.out}</Text>
           </View>
         ))}
+      </View>
+        </View>
       </View>
 
       {/* Pending Returns */}
@@ -690,7 +699,7 @@ function DashboardView({entries,inv,isDark,onNewRental}:{entries:RentalEntry[];i
             <View key={e.id} style={[ss.miniCard,{backgroundColor:t.bg,borderColor:t.border}]}>
               <View style={{flexDirection:'row',alignItems:'center'}}>
                 <View style={{flex:1}}>
-                  <Text style={{color:t.text,fontWeight:'700',fontSize:13}}>{e.eventName}</Text>
+                  <Text style={{color:t.text,fontFamily: 'ManropeBold',fontSize:13}}>{e.eventName}</Text>
                   <Text style={{color:t.sub,fontSize:11}}>{e.customerName} · Due: {e.returnDate||'—'}</Text>
                 </View>
                 <Badge status={entryStatus(e)}/>
@@ -707,10 +716,10 @@ function DashboardView({entries,inv,isDark,onNewRental}:{entries:RentalEntry[];i
           <View key={e.id} style={[ss.miniCard,{backgroundColor:t.bg,borderColor:t.border}]}>
             <View style={{flexDirection:'row',alignItems:'center'}}>
               <View style={{flex:1}}>
-                <Text style={{color:t.text,fontWeight:'700',fontSize:13}}>{e.eventName}</Text>
+                <Text style={{color:t.text,fontFamily: 'ManropeBold',fontSize:13}}>{e.eventName}</Text>
                 <Text style={{color:t.sub,fontSize:11}}>{e.venueLocation} · {e.eventDate}</Text>
               </View>
-              <Text style={{color:'#6C63FF',fontWeight:'700',fontSize:13}}>{fmt(entryTotal(e))}</Text>
+              <Text style={{color:'#08756F',fontFamily: 'ManropeBold',fontSize:13}}>{fmt(entryTotal(e))}</Text>
             </View>
           </View>
         ))}
@@ -828,25 +837,25 @@ function RentalsView({entries,setEntries,inv,setInv,isDark}:{entries:RentalEntry
         <View style={{flexDirection:'row',gap:8,marginBottom:8,alignItems:'center'}}>
           <TextInput style={[ss.searchBox,{backgroundColor:t.card,borderColor:t.border,color:t.text,flex:1}]}
             value={search} onChangeText={setSearch} placeholder="Search customer, event..." placeholderTextColor={t.sub}/>
-          <TouchableOpacity style={[ss.sortBtn,{backgroundColor:sortK!=='latest'?'#6C63FF':t.card,borderColor:sortK!=='latest'?'#6C63FF':t.border}]} onPress={()=>setShowSort(true)}>
+          <TouchableOpacity style={[ss.sortBtn,{backgroundColor:sortK!=='latest'?'#08756F':t.card,borderColor:sortK!=='latest'?'#08756F':t.border}]} onPress={()=>setShowSort(true)}>
             <Text style={{color:sortK!=='latest'?'#fff':t.text,fontSize:13}}>⇅</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[ss.sortBtn,{backgroundColor:'#6C63FF',borderColor:'#6C63FF'}]} onPress={openAdd}>
-            <Text style={{color:'#fff',fontSize:13,fontWeight:'700'}}>+</Text>
+          <TouchableOpacity style={[ss.sortBtn,{backgroundColor:'#08756F',borderColor:'#08756F'}]} onPress={openAdd}>
+            <Text style={{color:'#fff',fontSize:13,fontFamily: 'ManropeBold'}}>+</Text>
           </TouchableOpacity>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom:6}}>
           {['All',...VENUES].map(v=>(
-            <TouchableOpacity key={v} style={[ss.fChip,{backgroundColor:venueF===v?'#6C63FF20':'transparent',borderColor:venueF===v?'#6C63FF':t.border}]} onPress={()=>setVenueF(v)}>
-              <Text style={{color:venueF===v?'#6C63FF':t.sub,fontSize:11}}>{v}</Text>
+            <TouchableOpacity key={v} style={[ss.fChip,{backgroundColor:venueF===v?'#08756F20':'transparent',borderColor:venueF===v?'#08756F':t.border}]} onPress={()=>setVenueF(v)}>
+              <Text style={{color:venueF===v?'#08756F':t.sub,fontSize:11}}>{v}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           {(['All','pending','partial','returned'] as const).map(s=>(
-            <TouchableOpacity key={s} style={[ss.fChip,{backgroundColor:statusF===s?(s==='All'?'#6C63FF20':SC[s as ReturnSt]+'20'):'transparent',borderColor:statusF===s?(s==='All'?'#6C63FF':SC[s as ReturnSt]):t.border}]}
+            <TouchableOpacity key={s} style={[ss.fChip,{backgroundColor:statusF===s?(s==='All'?'#08756F20':SC[s as ReturnSt]+'20'):'transparent',borderColor:statusF===s?(s==='All'?'#08756F':SC[s as ReturnSt]):t.border}]}
               onPress={()=>setStatusF(s)}>
-              <Text style={{color:statusF===s?(s==='All'?'#6C63FF':SC[s as ReturnSt]):t.sub,fontSize:11,fontWeight:'600'}}>
+              <Text style={{color:statusF===s?(s==='All'?'#08756F':SC[s as ReturnSt]):t.sub,fontSize:11,fontFamily: 'ManropeSemiBold'}}>
                 {s==='All'?'All Status':s.charAt(0).toUpperCase()+s.slice(1)}
               </Text>
             </TouchableOpacity>
@@ -869,7 +878,7 @@ function RentalsView({entries,setEntries,inv,setInv,isDark}:{entries:RentalEntry
             <View key={e.id} style={[ss.rentalCard,{backgroundColor:t.card,borderColor:t.border}]}>
               <View style={{flexDirection:'row',alignItems:'flex-start',marginBottom:6}}>
                 <View style={{flex:1}}>
-                  <Text style={{color:t.text,fontWeight:'800',fontSize:14}}>{e.eventName}</Text>
+                  <Text style={{color:t.text,fontFamily: 'ManropeExtraBold',fontSize:14}}>{e.eventName}</Text>
                   <Text style={{color:t.sub,fontSize:12}}>{e.customerName} · {e.mobile}</Text>
                 </View>
                 <Badge status={st}/>
@@ -883,9 +892,9 @@ function RentalsView({entries,setEntries,inv,setInv,isDark}:{entries:RentalEntry
               <View style={{flexDirection:'row',alignItems:'center',marginBottom:8}}>
                 <View style={{flex:1}}>
                   <Text style={{color:t.sub,fontSize:11}}>{e.items.length} item type{e.items.length!==1?'s':''} · {e.items.reduce((s,r)=>s+r.qtyGiven,0)} units</Text>
-                  {pendQty>0&&<Text style={{color:'#e74c3c',fontSize:11,fontWeight:'600'}}>⚠ {pendQty} units pending return</Text>}
+                  {pendQty>0&&<Text style={{color:'#e74c3c',fontSize:11,fontFamily: 'ManropeSemiBold'}}>⚠ {pendQty} units pending return</Text>}
                 </View>
-                <Text style={{color:'#6C63FF',fontSize:16,fontWeight:'800'}}>{fmt(total)}</Text>
+                <Text style={{color:'#08756F',fontSize:16,fontFamily: 'ManropeExtraBold'}}>{fmt(total)}</Text>
               </View>
               <View style={{flexDirection:'row',gap:7}}>
                 {[['👁','View','#3498db'],['✏️','Edit','#f39c12'],['↩','Return','#27ae60'],['🖨','Print','#8e44ad'],['🗑','Del','#e74c3c']].map(([icon,lbl,clr])=>(
@@ -940,10 +949,10 @@ function StockView({entries,inv,isDark}:{entries:RentalEntry[];inv:InvItem[];isD
     <ScrollView contentContainerStyle={{paddingHorizontal:14,paddingBottom:100,paddingTop:10}}>
       {/* Summary */}
       <View style={ss.grid}>
-        <SCard title="Total Stock"   value={String(totalStock)}  sub="All items"     color="#6C63FF" icon="🗄"  isDark={isDark}/>
-        <SCard title="Available"     value={String(totalAvail)}  sub="Ready to rent" color="#27ae60" icon="✅" isDark={isDark}/>
-        <SCard title="Out"           value={String(totalOut)}    sub="Currently out" color="#f39c12" icon="📤" isDark={isDark}/>
-        <SCard title="Pending Rtn"   value={String(pendingQty)}  sub="Not returned"  color="#e74c3c" icon="⏳" isDark={isDark}/>
+        <SCard title="Total Stock"   value={String(totalStock)}  sub="All items"     color="#08756F" icon={'\uf125'}  isDark={isDark}/>
+        <SCard title="Available"     value={String(totalAvail)}  sub="Ready to rent" color="#27ae60" icon={'\uf12c'} isDark={isDark}/>
+        <SCard title="Out"           value={String(totalOut)}    sub="Currently out" color="#f39c12" icon={'\uf117'} isDark={isDark}/>
+        <SCard title="Pending Rtn"   value={String(pendingQty)}  sub="Not returned"  color="#e74c3c" icon={'\uf139'} isDark={isDark}/>
       </View>
 
       {/* Venue Cards */}
@@ -956,22 +965,22 @@ function StockView({entries,inv,isDark}:{entries:RentalEntry[];inv:InvItem[];isD
         const low=vItems.filter(i=>calcAvail(i.id,inv,entries)<5).length;
         return (
           <View key={v} style={[ss.venueStockCard,{backgroundColor:t.card,borderColor:t.border}]}>
-            <Text style={{color:t.text,fontWeight:'800',fontSize:14,marginBottom:8}}>{v}</Text>
+            <Text style={{color:t.text,fontFamily: 'ManropeExtraBold',fontSize:14,marginBottom:8}}>{v}</Text>
             <View style={{flexDirection:'row',gap:16,marginBottom:8}}>
               <View style={{alignItems:'center'}}>
-                <Text style={{color:'#6C63FF',fontSize:18,fontWeight:'800'}}>{vTotal}</Text>
+                <Text style={{color:'#08756F',fontSize:18,fontFamily: 'ManropeExtraBold'}}>{vTotal}</Text>
                 <Text style={{color:t.sub,fontSize:10}}>Total</Text>
               </View>
               <View style={{alignItems:'center'}}>
-                <Text style={{color:'#27ae60',fontSize:18,fontWeight:'800'}}>{vAvail}</Text>
+                <Text style={{color:'#27ae60',fontSize:18,fontFamily: 'ManropeExtraBold'}}>{vAvail}</Text>
                 <Text style={{color:t.sub,fontSize:10}}>Available</Text>
               </View>
               <View style={{alignItems:'center'}}>
-                <Text style={{color:'#f39c12',fontSize:18,fontWeight:'800'}}>{vOut}</Text>
+                <Text style={{color:'#f39c12',fontSize:18,fontFamily: 'ManropeExtraBold'}}>{vOut}</Text>
                 <Text style={{color:t.sub,fontSize:10}}>Out</Text>
               </View>
               <View style={{alignItems:'center'}}>
-                <Text style={{color:low>0?'#e74c3c':'#27ae60',fontSize:18,fontWeight:'800'}}>{low}</Text>
+                <Text style={{color:low>0?'#e74c3c':'#27ae60',fontSize:18,fontFamily: 'ManropeExtraBold'}}>{low}</Text>
                 <Text style={{color:t.sub,fontSize:10}}>Low Stock</Text>
               </View>
             </View>
@@ -987,8 +996,8 @@ function StockView({entries,inv,isDark}:{entries:RentalEntry[];inv:InvItem[];isD
       <Text style={[ss.secTitle,{color:t.text,marginTop:8}]}>Item Stock Details</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom:10}}>
         {cats.map(c=>(
-          <TouchableOpacity key={c} style={[ss.fChip,{backgroundColor:catF===c?'#6C63FF':'transparent',borderColor:catF===c?'#6C63FF':t.border}]} onPress={()=>setCatF(c)}>
-            <Text style={{color:catF===c?'#fff':t.sub,fontSize:11,fontWeight:'600'}}>{c}</Text>
+          <TouchableOpacity key={c} style={[ss.fChip,{backgroundColor:catF===c?'#08756F':'transparent',borderColor:catF===c?'#08756F':t.border}]} onPress={()=>setCatF(c)}>
+            <Text style={{color:catF===c?'#fff':t.sub,fontSize:11,fontFamily: 'ManropeSemiBold'}}>{c}</Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -1000,15 +1009,15 @@ function StockView({entries,inv,isDark}:{entries:RentalEntry[];inv:InvItem[];isD
           <View key={item.id} style={[ss.stockItemRow,{backgroundColor:t.card,borderColor:isLow?'#e74c3c40':t.border}]}>
             <View style={{flex:1}}>
               <View style={{flexDirection:'row',alignItems:'center',marginBottom:3}}>
-                <Text style={{color:t.text,fontWeight:'700',fontSize:13,flex:1}}>{item.name}</Text>
-                {isLow&&<Text style={{color:'#e74c3c',fontSize:10,fontWeight:'700'}}>⚠ LOW</Text>}
+                <Text style={{color:t.text,fontFamily: 'ManropeBold',fontSize:13,flex:1}}>{item.name}</Text>
+                {isLow&&<Text style={{color:'#e74c3c',fontSize:10,fontFamily: 'ManropeBold'}}>⚠ LOW</Text>}
               </View>
               <Text style={{color:t.sub,fontSize:11}}>{item.category} · {item.venue}</Text>
             </View>
             <View style={{alignItems:'flex-end',gap:3}}>
-              <Text style={{color:'#27ae60',fontSize:13,fontWeight:'700'}}>{avail} avail</Text>
+              <Text style={{color:'#27ae60',fontSize:13,fontFamily: 'ManropeBold'}}>{avail} avail</Text>
               <Text style={{color:out>0?'#f39c12':t.sub,fontSize:11}}>{out} out</Text>
-              <Text style={{color:'#6C63FF',fontSize:11}}>/{item.totalQty} total</Text>
+              <Text style={{color:'#08756F',fontSize:11}}>/{item.totalQty} total</Text>
             </View>
           </View>
         );
@@ -1072,24 +1081,24 @@ function InventoryView({inv,setInv,entries,isDark}:{inv:InvItem[];setInv:React.D
         <View style={{flexDirection:'row',gap:8,marginBottom:8}}>
           <TextInput style={[ss.searchBox,{backgroundColor:t.card,borderColor:t.border,color:t.text,flex:1}]}
             value={search} onChangeText={setSearch} placeholder="Search items..." placeholderTextColor={t.sub}/>
-          <TouchableOpacity style={[ss.sortBtn,{backgroundColor:'#6C63FF',borderColor:'#6C63FF'}]} onPress={openAdd}>
-            <Text style={{color:'#fff',fontWeight:'800',fontSize:14}}>+</Text>
+          <TouchableOpacity style={[ss.sortBtn,{backgroundColor:'#08756F',borderColor:'#08756F'}]} onPress={openAdd}>
+            <Text style={{color:'#fff',fontFamily: 'ManropeExtraBold',fontSize:14}}>+</Text>
           </TouchableOpacity>
         </View>
         <View style={{flexDirection:'row',gap:10,marginBottom:10}}>
-          <View style={[ss.invStat,{backgroundColor:'#6C63FF15',borderColor:'#6C63FF30'}]}>
-            <Text style={{color:'#6C63FF',fontSize:11}}>Purchase Value</Text>
-            <Text style={{color:'#6C63FF',fontWeight:'800',fontSize:13}}>{fmt(totalValue)}</Text>
+          <View style={[ss.invStat,{backgroundColor:'#08756F15',borderColor:'#6C63FF30'}]}>
+            <Text style={{color:'#08756F',fontSize:11}}>Purchase Value</Text>
+            <Text style={{color:'#08756F',fontFamily: 'ManropeExtraBold',fontSize:13}}>{fmt(totalValue)}</Text>
           </View>
           <View style={[ss.invStat,{backgroundColor:'#27ae6015',borderColor:'#27ae6030'}]}>
             <Text style={{color:'#27ae60',fontSize:11}}>Rental Value</Text>
-            <Text style={{color:'#27ae60',fontWeight:'800',fontSize:13}}>{fmt(totalRentalVal)}</Text>
+            <Text style={{color:'#27ae60',fontFamily: 'ManropeExtraBold',fontSize:13}}>{fmt(totalRentalVal)}</Text>
           </View>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           {cats.map(c=>(
-            <TouchableOpacity key={c} style={[ss.fChip,{backgroundColor:catF===c?'#6C63FF':'transparent',borderColor:catF===c?'#6C63FF':t.border}]} onPress={()=>setCatF(c)}>
-              <Text style={{color:catF===c?'#fff':t.sub,fontSize:11,fontWeight:'600'}}>{c}</Text>
+            <TouchableOpacity key={c} style={[ss.fChip,{backgroundColor:catF===c?'#08756F':'transparent',borderColor:catF===c?'#08756F':t.border}]} onPress={()=>setCatF(c)}>
+              <Text style={{color:catF===c?'#fff':t.sub,fontSize:11,fontFamily: 'ManropeSemiBold'}}>{c}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -1102,24 +1111,24 @@ function InventoryView({inv,setInv,entries,isDark}:{inv:InvItem[];setInv:React.D
             <View key={item.id} style={[ss.invCard,{backgroundColor:t.card,borderColor:t.border}]}>
               <View style={{flexDirection:'row',alignItems:'flex-start',marginBottom:6}}>
                 <View style={{flex:1}}>
-                  <Text style={{color:t.text,fontWeight:'800',fontSize:14}}>{item.name}</Text>
+                  <Text style={{color:t.text,fontFamily: 'ManropeExtraBold',fontSize:14}}>{item.name}</Text>
                   <Text style={{color:t.sub,fontSize:11}}>{item.category} · {item.venue}</Text>
                 </View>
                 <View style={{alignItems:'flex-end'}}>
-                  <Text style={{color:'#6C63FF',fontSize:13,fontWeight:'700'}}>{fmt(item.rentalPrice)}<Text style={{color:t.sub,fontSize:10}}>/unit</Text></Text>
+                  <Text style={{color:'#08756F',fontSize:13,fontFamily: 'ManropeBold'}}>{fmt(item.rentalPrice)}<Text style={{color:t.sub,fontSize:10}}>/unit</Text></Text>
                 </View>
               </View>
               <View style={{flexDirection:'row',gap:16,marginBottom:8}}>
                 <View style={{alignItems:'center'}}>
-                  <Text style={{color:'#6C63FF',fontSize:16,fontWeight:'800'}}>{item.totalQty}</Text>
+                  <Text style={{color:'#08756F',fontSize:16,fontFamily: 'ManropeExtraBold'}}>{item.totalQty}</Text>
                   <Text style={{color:t.sub,fontSize:10}}>Total</Text>
                 </View>
                 <View style={{alignItems:'center'}}>
-                  <Text style={{color:'#27ae60',fontSize:16,fontWeight:'800'}}>{avail}</Text>
+                  <Text style={{color:'#27ae60',fontSize:16,fontFamily: 'ManropeExtraBold'}}>{avail}</Text>
                   <Text style={{color:t.sub,fontSize:10}}>Available</Text>
                 </View>
                 <View style={{alignItems:'center'}}>
-                  <Text style={{color:out>0?'#f39c12':t.sub,fontSize:16,fontWeight:'800'}}>{out}</Text>
+                  <Text style={{color:out>0?'#f39c12':t.sub,fontSize:16,fontFamily: 'ManropeExtraBold'}}>{out}</Text>
                   <Text style={{color:t.sub,fontSize:10}}>Out</Text>
                 </View>
                 <View style={{flex:1}}>
@@ -1132,10 +1141,10 @@ function InventoryView({inv,setInv,entries,isDark}:{inv:InvItem[];setInv:React.D
               {!!item.notes&&<Text style={{color:t.sub,fontSize:11,marginBottom:6}}>{item.notes}</Text>}
               <View style={{flexDirection:'row',gap:8}}>
                 <TouchableOpacity style={[ss.rowBtn,{borderColor:'#f39c1240',flex:1,justifyContent:'center'}]} onPress={()=>openEdit(item)}>
-                  <Text style={{color:'#f39c12',fontSize:12,fontWeight:'600'}}>✏️ Edit</Text>
+                  <Text style={{color:'#f39c12',fontSize:12,fontFamily: 'ManropeSemiBold'}}>✏️ Edit</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={[ss.rowBtn,{borderColor:'#e74c3c40',flex:1,justifyContent:'center'}]} onPress={()=>handleDelete(item.id)}>
-                  <Text style={{color:'#e74c3c',fontSize:12,fontWeight:'600'}}>🗑 Delete</Text>
+                  <Text style={{color:'#e74c3c',fontSize:12,fontFamily: 'ManropeSemiBold'}}>🗑 Delete</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1185,10 +1194,19 @@ export default function RentalScreen() {
     }finally{setLoading(false);}
   },[]);
 
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== 'android' || view === 'dashboard') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setView('dashboard');
+      return true;
+    });
+    return () => back.remove();
+  }, [view]));
+
   useFocusEffect(useCallback(()=>{loadData();},[loadData]));
 
-  const tabs:[AppView,string,string][]=[
-    ['dashboard','🏠','Dashboard'],['rentals','📋','Rentals'],['stock','📦','Stock'],['inventory','🗂','Inventory'],
+  const tabs:[AppView,string][]=[
+    ['dashboard','Dashboard'],['rentals','Rentals'],['stock','Stock'],['inventory','Inventory'],
   ];
 
   async function resolveItemId(r:RIForm):Promise<string>{
@@ -1237,11 +1255,22 @@ export default function RentalScreen() {
       <View style={[ss.header,{backgroundColor:t.card,borderBottomColor:t.border}]}>
         <View style={{flex:1}}>
           <Text style={[ss.headerTitle,{color:t.text}]}>Rental Inventory</Text>
-          <Text style={{color:t.sub,fontSize:11,fontWeight:'500',marginTop:1}}>A1 Groups · Event Management</Text>
+          <Text style={{color:t.sub,fontSize:11,fontFamily: 'ManropeSemiBold',marginTop:1}}>A1 Groups · Event Management</Text>
         </View>
-        <TouchableOpacity style={[ss.darkBtn,{backgroundColor:isDark?'#ffffff12':'#6C63FF12'}]} onPress={()=>setIsDark(!isDark)}>
-          <Text style={{fontSize:16}}>{isDark?'☀️':'🌙'}</Text>
+        <TouchableOpacity style={[ss.darkBtn,{backgroundColor:isDark?'#ffffff12':'#08756F12'}]} onPress={()=>setIsDark(!isDark)}>
+          <Text style={{fontFamily:'Feather',fontSize:18,color:t.text}}>{isDark?'\uf1e7':'\uf1a7'}</Text>
         </TouchableOpacity>
+      </View>
+
+      <View style={[ss.nav,{backgroundColor:t.card,borderBottomColor:t.border}]}>
+        {tabs.map(([v,label])=>(
+          <TouchableOpacity key={v} accessibilityRole="tab" accessibilityState={{selected:view===v}}
+            style={[ss.navItem, {borderBottomColor:view===v ? (isDark?'#62E4CD':'#08756F') : 'transparent'}]}
+            onPress={()=>setView(v)}>
+            <Text style={{color:view===v?(isDark?'#62E4CD':'#08756F'):t.sub,
+              fontSize:12,fontFamily:view===v?'ManropeBold':'ManropeSemiBold'}}>{label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {/* Content */}
@@ -1250,18 +1279,6 @@ export default function RentalScreen() {
         {view==='rentals'&&<RentalsView entries={entries} setEntries={setEntries} inv={inv} setInv={setInv} isDark={isDark}/>}
         {view==='stock'&&<StockView entries={entries} inv={inv} isDark={isDark}/>}
         {view==='inventory'&&<InventoryView inv={inv} setInv={setInv} entries={entries} isDark={isDark}/>}
-      </View>
-
-      {/* Bottom Nav */}
-      <View style={[ss.nav,{backgroundColor:t.nav,borderTopColor:t.border}]}>
-        {tabs.map(([v,icon,label])=>(
-          <TouchableOpacity key={v} style={ss.navItem} onPress={()=>setView(v)}>
-            <View style={{width:40,height:28,borderRadius:14,alignItems:'center',justifyContent:'center',backgroundColor:view===v?'#6C63FF1A':'transparent'}}>
-              <Text style={{fontSize:18}}>{icon}</Text>
-            </View>
-            <Text style={{color:view===v?'#6C63FF':t.sub,fontSize:10,fontWeight:view===v?'700':'500',marginTop:3,letterSpacing:0.1}}>{label}</Text>
-          </TouchableOpacity>
-        ))}
       </View>
 
       {/* Dashboard quick-add rental modal */}
@@ -1276,47 +1293,47 @@ export default function RentalScreen() {
 const ss=StyleSheet.create({
   safe:         {flex:1},
   header:       {flexDirection:'row',alignItems:'center',paddingHorizontal:18,paddingVertical:14,borderBottomWidth:1},
-  headerTitle:  {fontSize:22,fontWeight:'800',letterSpacing:-0.3},
+  headerTitle:  {fontSize:22,fontFamily: 'ManropeExtraBold',letterSpacing:-0.6},
   darkBtn:      {width:36,height:36,borderRadius:18,alignItems:'center',justifyContent:'center'},
-  nav:          {flexDirection:'row',borderTopWidth:1,paddingBottom:Platform.OS==='ios'?20:6,paddingTop:8},
-  navItem:      {flex:1,alignItems:'center',paddingVertical:4,position:'relative'},
+  nav:          {flexDirection:'row',borderBottomWidth:1,paddingHorizontal:6},
+  navItem:      {flex:1,maxWidth:150,minHeight:44,justifyContent:'center',alignItems:'center',borderBottomWidth:3},
   grid:         {flexDirection:'row',flexWrap:'wrap',padding:14,gap:10},
-  sCard:        {width:(W-52)/2,padding:14,borderRadius:16,borderWidth:1,shadowColor:'#000',shadowOffset:{width:0,height:2},shadowOpacity:0.05,shadowRadius:8,elevation:2},
+  sCard:        {flexBasis:'45%',flexGrow:1,padding:15,borderRadius:16,borderWidth:1,shadowColor:'#000',shadowOffset:{width:0,height:2},shadowOpacity:0.05,shadowRadius:8,elevation:2},
   sIcon:        {width:38,height:38,borderRadius:12,alignItems:'center',justifyContent:'center',marginBottom:8},
-  sTitle:       {fontSize:11,fontWeight:'600',letterSpacing:0.2,marginBottom:3},
-  sVal:         {fontSize:18,fontWeight:'800',letterSpacing:-0.3},
+  sTitle:       {fontSize:12,fontFamily: 'ManropeSemiBold',letterSpacing:0.2,marginBottom:3},
+  sVal:         {fontSize:22,fontFamily: 'ManropeExtraBold',letterSpacing:-0.3},
   quickAdd:     {marginHorizontal:16,marginBottom:14,padding:16,borderRadius:16,alignItems:'center'},
   chartCard:    {marginHorizontal:16,marginBottom:12,padding:16,borderRadius:16,borderWidth:1,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:0.04,shadowRadius:6,elevation:1},
-  chartTitle:   {fontSize:15,fontWeight:'700',marginBottom:14,letterSpacing:-0.2},
+  chartTitle:   {fontSize:15,fontFamily: 'ManropeBold',marginBottom:14,letterSpacing:-0.2},
   miniCard:     {padding:12,borderRadius:14,borderWidth:1,marginBottom:10},
-  secTitle:     {fontSize:16,fontWeight:'700',marginBottom:12,letterSpacing:-0.2},
+  secTitle:     {fontSize:16,fontFamily: 'ManropeBold',marginBottom:12,letterSpacing:-0.2},
   venueStockCard:{padding:16,borderRadius:16,borderWidth:1,marginBottom:12},
   stockItemRow: {flexDirection:'row',alignItems:'center',padding:14,borderRadius:14,borderWidth:1,marginBottom:10},
   invCard:      {padding:16,borderRadius:16,borderWidth:1,marginBottom:12,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:0.04,shadowRadius:6,elevation:1},
   invStat:      {flex:1,padding:12,borderRadius:12,borderWidth:1},
   rentalCard:   {padding:16,borderRadius:16,borderWidth:1,marginBottom:12,shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:0.04,shadowRadius:6,elevation:1},
   fChip:        {paddingHorizontal:14,paddingVertical:6,borderRadius:20,borderWidth:1,marginRight:8},
-  searchBox:    {padding:12,borderRadius:12,borderWidth:1,fontSize:14},
+  searchBox:    {padding:12,borderRadius:12,borderWidth:1,fontFamily: 'Manrope', fontSize:14},
   sortBtn:      {paddingHorizontal:14,paddingVertical:10,borderRadius:12,borderWidth:1,alignItems:'center',justifyContent:'center'},
   rowBtn:       {paddingHorizontal:12,paddingVertical:7,borderRadius:10,borderWidth:1,alignItems:'center'},
   overlay:      {flex:1,backgroundColor:'rgba(0,0,0,0.55)'},
-  sheet:        {maxHeight:SHEET_MAX_H,borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},
-  sheetTitle:   {fontSize:20,fontWeight:'800',letterSpacing:-0.3},
-  secHead:      {fontSize:11,fontWeight:'700',letterSpacing:0.8,textTransform:'uppercase',paddingBottom:10,borderBottomWidth:1,marginBottom:14},
-  label:        {fontSize:12,fontWeight:'600',marginBottom:6,letterSpacing:0.2},
+  sheet:        { width: '100%', maxWidth: 720, alignSelf: 'center', maxHeight:SHEET_MAX_H,borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},
+  sheetTitle:   {fontSize:20,fontFamily: 'ManropeExtraBold',letterSpacing:-0.3},
+  secHead:      {fontSize:11,fontFamily: 'ManropeBold',letterSpacing:0.8,textTransform:'uppercase',paddingBottom:10,borderBottomWidth:1,marginBottom:14},
+  label:        {fontSize:12,fontFamily: 'ManropeSemiBold',marginBottom:6,letterSpacing:0.2},
   trigger:      {flexDirection:'row',alignItems:'center',paddingHorizontal:14,paddingVertical:12,borderRadius:12,borderWidth:1,marginBottom:0},
   selPanel:     {margin:20,borderRadius:16,borderWidth:1,padding:14},
   selSearch:    {padding:11,borderRadius:10,borderWidth:1,marginBottom:10},
   selOpt:       {padding:13,borderRadius:8},
-  inp:          {paddingHorizontal:14,paddingVertical:12,borderRadius:12,borderWidth:1,marginBottom:12,fontSize:14},
+  inp:          {paddingHorizontal:14,paddingVertical:12,borderRadius:12,borderWidth:1,marginBottom:12,fontFamily: 'Manrope', fontSize:14},
   itemRow:      {padding:14,borderRadius:14,borderWidth:1,marginBottom:12},
   addItemBtn:   {padding:14,borderRadius:12,borderWidth:1.5,alignItems:'center',marginBottom:14},
   totalBox:     {padding:16,borderRadius:14,borderWidth:1,alignItems:'center',marginBottom:14},
-  saveBtn:      {padding:15,borderRadius:14,alignItems:'center'},
-  saveTxt:      {color:'#fff',fontWeight:'700',fontSize:15,letterSpacing:0.2},
+  saveBtn:      {padding:15,borderRadius:11,alignItems:'center'},
+  saveTxt:      {color:'#fff',fontFamily: 'ManropeBold',fontSize:15,letterSpacing:0.2},
   detailBlock:  {padding:18,borderRadius:16,borderWidth:1,alignItems:'center',marginBottom:14},
   detRow:       {flexDirection:'row',paddingVertical:12,borderBottomWidth:1},
   viewItemRow:  {padding:14,borderRadius:14,borderWidth:1,marginBottom:10},
   actBtn:       {flex:1,padding:12,borderRadius:12,alignItems:'center'},
-  actTxt:       {color:'#fff',fontWeight:'700',fontSize:13},
+  actTxt:       {color:'#fff',fontFamily: 'ManropeBold',fontSize:13},
 });

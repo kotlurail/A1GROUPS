@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator,
+  View, ScrollView, Text, TouchableOpacity, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { authApi } from '../lib/api';
@@ -100,6 +100,7 @@ export default function LoginScreen({ onSuccess }: Props) {
 
   return (
     <SafeAreaView style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.inner}>
         {/* Header */}
         <Text style={styles.logo}>A1</Text>
@@ -109,7 +110,7 @@ export default function LoginScreen({ onSuccess }: Props) {
         {/* PIN dots / loading indicator */}
         {loading ? (
           <View style={styles.spinnerBox}>
-            <ActivityIndicator color="#7B61FF" size="large" />
+            <ActivityIndicator color="#62E4CD" size="large" />
           </View>
         ) : (
           <View style={styles.dotsRow}>
@@ -145,6 +146,7 @@ export default function LoginScreen({ onSuccess }: Props) {
           )}
         </View>
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -152,31 +154,40 @@ export default function LoginScreen({ onSuccess }: Props) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0f0f1a',
+    backgroundColor: '#0B1929',
   },
+  content: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 12 },
   inner: {
-    flex: 1,
+    width: '100%', maxWidth: 420, paddingVertical: 26, borderRadius: 30,
+    backgroundColor: '#102338', borderWidth: 1, borderColor: '#233D51',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 32,
+    paddingHorizontal: 8,
   },
   logo: {
-    fontSize: 48,
-    fontWeight: '800',
-    color: '#7B61FF',
-    letterSpacing: 2,
+    fontSize: 38,
+    backgroundColor: '#113B45',
+    borderColor: '#22605F',
+    borderWidth: 1,
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 5,
+    marginBottom: 8,
+    fontFamily: 'ManropeExtraBold',
+    color: '#62E4CD',
+    letterSpacing: -2,
   },
   title: {
     fontSize: 24,
-    fontWeight: '700',
+    fontFamily: 'ManropeBold',
     color: '#ffffff',
     marginTop: 4,
     marginBottom: 6,
   },
   subtitle: {
-    fontSize: 14,
-    color: '#8888aa',
-    marginBottom: 40,
+    fontFamily: 'Manrope', fontSize: 14,
+    color: '#ADC3D4',
+    marginBottom: 24,
     textAlign: 'center',
   },
   spinnerBox: {
@@ -187,7 +198,7 @@ const styles = StyleSheet.create({
   },
   dotsRow: {
     flexDirection: 'row',
-    gap: 20,
+    gap: 16,
     marginBottom: 12,
   },
   dot: {
@@ -195,15 +206,15 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#7B61FF',
+    borderColor: '#62E4CD',
     backgroundColor: 'transparent',
   },
   dotFilled: {
-    backgroundColor: '#7B61FF',
+    backgroundColor: '#62E4CD',
   },
   error: {
-    color: '#ff5c5c',
-    fontSize: 13,
+    color: '#FF969D',
+    fontFamily: 'Manrope', fontSize: 13,
     marginBottom: 20,
     height: 18,
     textAlign: 'center',
@@ -225,8 +236,10 @@ const styles = StyleSheet.create({
   key: {
     width: 76,
     height: 76,
-    borderRadius: 38,
-    backgroundColor: '#1e1e30',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#29445A',
+    backgroundColor: '#19354C',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -235,18 +248,18 @@ const styles = StyleSheet.create({
     height: 76,
   },
   keyDelete: {
-    backgroundColor: '#2a1e30',
+    backgroundColor: '#263445',
   },
   keyDisabled: {
     opacity: 0.5,
   },
   keyText: {
     fontSize: 26,
-    fontWeight: '600',
+    fontFamily: 'ManropeSemiBold',
     color: '#ffffff',
   },
   keyDeleteText: {
     fontSize: 22,
-    color: '#cc66cc',
+    color: '#FFACAF',
   },
 });

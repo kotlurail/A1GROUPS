@@ -1,10 +1,12 @@
+import Modal from '../../lib/TabModal';
+import DecorPrintButton from '../../lib/DecorPrintButton';
+import { decorEventSheet, paymentSummary, printDocument } from '../../lib/pdf';
 import {
   Alert,
   Dimensions,
   Image,
   KeyboardAvoidingView,
   Linking,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -107,13 +109,12 @@ function elecCharge(b: Booking) {
   return 0;
 }
 function acCharge(b: Booking)        { return (b.acHours ?? 0) * 3500; }
-function acInternalCost(b: Booking)  { return (b.acHours ?? 0) * 1500; }
 function extraBenefitsTotal(b: Booking) { return b.extraBenefits.reduce((s, e) => s + e.amount, 0); }
 function totalCost(b: Booking)      { return b.amount + elecCharge(b) + acCharge(b) + (b.decorCost ?? 0) + extraBenefitsTotal(b); }
 function totalExpenses(b: Booking)  { return b.expenses.reduce((s, e) => s + e.amount, 0); }
 function totalAdvancePaid(b: Booking) { return b.payments.reduce((s, p) => s + p.amount, 0); }
 function effectiveBalance(b: Booking) { return Math.max(0, totalCost(b) - totalAdvancePaid(b) - (b.discount ?? 0)); }
-function netEarned(b: Booking)      { return totalCost(b) - totalExpenses(b) - acInternalCost(b) - (b.discount ?? 0); }
+function netEarned(b: Booking)      { return totalCost(b) - totalExpenses(b) - (b.discount ?? 0); }
 function nowDate() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 function nowTime() { const d = new Date(); return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
 
@@ -177,8 +178,8 @@ function DatePickerField({
   const dateObj = isValidDate(value) ? new Date(value + 'T12:00:00') : new Date();
 
   const baseStyle = {
-    backgroundColor: '#F7F5FF', borderRadius: 10, borderWidth: 1,
-    borderColor: 'rgba(123,97,255,0.15)', overflow: 'hidden' as const,
+    backgroundColor: '#F6F9FB', borderRadius: 10, borderWidth: 1,
+    borderColor: 'rgba(8,117,111,0.15)', overflow: 'hidden' as const,
   };
 
   if (Platform.OS === 'web') {
@@ -190,7 +191,7 @@ function DatePickerField({
           onChange={(e: any) => onChange(e.target.value)}
           style={{
             border: 'none', background: 'transparent', fontSize: 14,
-            color: value ? '#1A1A2E' : '#9B98C0', width: '100%',
+            color: value ? '#12283E' : '#AEC3D3', width: '100%',
             padding: '10px 12px', fontFamily: 'inherit',
             outline: 'none', boxSizing: 'border-box',
           } as any}
@@ -206,7 +207,7 @@ function DatePickerField({
         onPress={() => setShow(true)}
         activeOpacity={0.7}
       >
-        <Text style={{ fontSize: 14, color: value ? '#1A1A2E' : '#9B98C0' }}>
+        <Text style={{ fontSize: 14, color: value ? '#12283E' : '#AEC3D3' }}>
           {value || 'Select date'}
         </Text>
       </TouchableOpacity>
@@ -446,7 +447,7 @@ function BookingCard({ booking, onPress }: { booking: Booking; onPress: () => vo
             <TouchableOpacity style={[card.actionBtn, { backgroundColor: '#E8F8EF' }]} onPress={openWhatsApp}>
               <Text style={card.actionIcon}>💬</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[card.actionBtn, { backgroundColor: '#EEF0FF' }]} onPress={callPhone}>
+            <TouchableOpacity style={[card.actionBtn, { backgroundColor: '#F1F5F7' }]} onPress={callPhone}>
               <Text style={card.actionIcon}>📞</Text>
             </TouchableOpacity>
           </View>
@@ -510,7 +511,7 @@ function buildCustomerHTML(b: Booking): string {
   const disc     = b.discount ?? 0;
   const netPayable = tc - disc;
   const adv      = totalAdvancePaid(b);
-  const bal      = netPayable - adv;
+  const summary = paymentSummary(netPayable, adv, fmtMoney);
   const slot = b.slot === 'morning' ? 'Morning' : 'Evening';
 
   const fmtDate = (d: string) => {
@@ -631,27 +632,21 @@ ${sectionHeading('Payments Received')}
   </tr>
   ${paymentRows}
   <tr>
-    <td colspan="2" style="padding:10px 14px;font-size:13px;font-weight:700;color:#111;background:#f5f5f5;border-top:2px solid #ddd;">Total Advance Paid</td>
+    <td colspan="2" style="padding:10px 14px;font-size:13px;font-weight:700;color:#111;background:#f5f5f5;border-top:2px solid #ddd;">Total Paid</td>
     <td style="padding:10px 14px;font-size:13px;font-weight:700;color:#111;text-align:right;background:#f5f5f5;border-top:2px solid #ddd;">${fmtMoney(adv)}</td>
   </tr>
 </table>` : ''}
 
 <!-- ── SUMMARY ── -->
+<div style="break-inside:avoid;">
 ${sectionHeading('Summary')}
 <table style="border:1px solid #ddd;">
   ${infoRow('Total Amount', fmtMoney(tc))}
   ${disc > 0 ? infoRow('🎁 Discount', '− ' + fmtMoney(disc)) : ''}
   ${disc > 0 ? infoRow('Net Payable', fmtMoney(netPayable)) : ''}
-  ${infoRow('Advance Paid', fmtMoney(adv))}
-  <tr style="background:${bal > 0 ? '#fff2f2' : '#f2fff5'};">
-    <td style="padding:12px 14px;font-size:15px;font-weight:700;color:${bal > 0 ? '#c0392b' : '#1e8449'};">
-      ${bal > 0 ? 'Balance Due' : 'Fully Paid'}
-    </td>
-    <td style="padding:12px 14px;font-size:15px;font-weight:700;color:${bal > 0 ? '#c0392b' : '#1e8449'};text-align:right;">
-      ${fmtMoney(Math.abs(bal))}
-    </td>
-  </tr>
+  ${summary.rows}
 </table>
+</div>
 
 <!-- ── FOOTER ── -->
 <table style="margin-top:28px;border-top:1px solid #ccc;padding-top:10px;">
@@ -669,7 +664,7 @@ async function printBooking(b: Booking) {
   const html = buildCustomerHTML(b);
   try {
     if (Platform.OS === 'web') {
-      await Print.printAsync({ html });
+      await printDocument(html);
     } else {
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       const canShare = await Sharing.isAvailableAsync();
@@ -694,7 +689,8 @@ const DECOR_EVENT_TYPES = [
 
 function buildDecorPDF(d: DecorDoc): string {
   const total = d.decorItems.reduce((s, i) => s + i.quantity * i.costPerUnit, 0);
-  const bal   = Math.max(0, total - d.advanceAmount - d.settledAmount);
+  const payable = d.quotedAmount > 0 ? d.quotedAmount : total;
+  const summary = paymentSummary(payable, d.advanceAmount + d.settledAmount, fmtMoney);
   const TD  = 'padding:8px 12px;font-size:12px;color:#333;border-bottom:1px solid #ebebeb;';
   const TDR = TD + 'text-align:right;';
   const TH  = 'padding:7px 12px;font-size:11px;font-weight:700;color:#555;background:#f5f5f5;text-align:left;';
@@ -711,7 +707,7 @@ function buildDecorPDF(d: DecorDoc): string {
 </head><body>
 <table style="margin-bottom:16px;"><tr>
   <td><p style="margin:0;font-size:22px;font-weight:700;color:#111;">A1 Groups</p><p style="margin:4px 0 0;font-size:11px;color:#888;">Decor Management</p></td>
-  <td style="text-align:right;"><p style="margin:0;font-size:18px;font-weight:700;">DECOR ESTIMATE</p><p style="margin:4px 0 0;font-size:11px;color:#888;">Date: ${fmtDateStr(d.createdDate)}</p></td>
+  <td style="text-align:right;"><p style="margin:0;font-size:18px;font-weight:700;">${summary.paid ? 'DECOR RECEIPT' : 'DECOR ESTIMATE'}</p><p style="margin:4px 0 0;font-size:11px;color:#888;">Date: ${fmtDateStr(d.createdDate)}</p></td>
 </tr></table>
 <hr style="border:none;border-top:2px solid #222;margin:0 0 14px;"/>
 <table style="margin-bottom:14px;"><tr>
@@ -740,11 +736,11 @@ function buildDecorPDF(d: DecorDoc): string {
       <td style="padding:9px 12px;font-size:13px;font-weight:700;text-align:right;background:#f5f5f5;border-top:2px solid #ddd;">${fmtMoney(total)}</td></tr>
 </table>
 <p style="font-size:10px;font-weight:700;text-transform:uppercase;color:#555;margin:14px 0 6px;">Payment</p>
-<table style="border:1px solid #ddd;">
+<table style="border:1px solid #ddd;break-inside:avoid;">
+  <tr><td style="${TD}">Total Payable</td><td style="${TDR}">${fmtMoney(payable)}</td></tr>
   <tr><td style="${TD}color:#888;">Advance Paid</td><td style="${TDR}">${fmtMoney(d.advanceAmount)}</td></tr>
   <tr><td style="${TD}color:#888;">Amount Settled</td><td style="${TDR}">${fmtMoney(d.settledAmount)}</td></tr>
-  <tr style="background:${bal > 0 ? '#fff2f2' : '#f2fff5'};"><td style="padding:10px 12px;font-size:14px;font-weight:700;color:${bal > 0 ? '#c0392b' : '#1e8449'};">${bal > 0 ? 'Balance Due' : 'Fully Paid'}</td>
-  <td style="padding:10px 12px;font-size:14px;font-weight:700;text-align:right;color:${bal > 0 ? '#c0392b' : '#1e8449'};">${fmtMoney(bal)}</td></tr>
+  ${summary.rows}
 </table>
 ${reqRows ? `<p style="font-size:10px;font-weight:700;text-transform:uppercase;color:#555;margin:14px 0 6px;">Items Required</p><table style="border:1px solid #ddd;"><tr><th style="${TH}">Item</th><th style="${THR}">Qty</th><th style="${TH}">Description</th></tr>${reqRows}</table>` : ''}
 ${d.comments ? `<p style="margin:14px 0 4px;font-size:10px;font-weight:700;text-transform:uppercase;color:#555;">Notes</p><p style="border:1px solid #ddd;padding:10px;border-radius:4px;font-size:12px;color:#444;">${d.comments}</p>` : ''}
@@ -755,15 +751,15 @@ ${d.comments ? `<p style="margin:14px 0 4px;font-size:10px;font-weight:700;text-
 </body></html>`;
 }
 
-async function printDecorDoc(d: DecorDoc) {
-  const html = buildDecorPDF(d);
+async function printDecorDoc(d: DecorDoc, withPrices: boolean) {
+  const html = withPrices ? buildDecorPDF(d) : decorEventSheet(d);
   try {
     if (Platform.OS === 'web') {
-      await Print.printAsync({ html });
+      await printDocument(html);
     } else {
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       const canShare = await Sharing.isAvailableAsync();
-      if (canShare) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Decor Estimate' });
+      if (canShare) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Share Decor PDF' });
       else await Print.printAsync({ html });
     }
   } catch (err: any) { Alert.alert('Error', err?.message ?? 'Could not generate PDF.'); }
@@ -877,39 +873,39 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
       <View style={{ flex: 1, backgroundColor: '#00000055' }}>
         <TouchableOpacity style={StyleSheet.absoluteFillObject} onPress={onClose} activeOpacity={1} />
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ width: '100%', position: 'absolute', bottom: 0 }}>
-          <View style={{ backgroundColor: '#EEF0FF', borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: SHEET_MAX_H }}>
+          <View style={{ backgroundColor: '#F1F5F7', borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: SHEET_MAX_H }}>
 
             {/* Header */}
             <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#eaecf4' }}>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 15, fontWeight: '800', color: '#1A1A2E' }} numberOfLines={1}>
+                <Text style={{ fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#12283E' }} numberOfLines={1}>
                   {mode === 'edit' ? '✏️ Edit Decor' : '🎨 Decor Details'}
                 </Text>
-                <Text style={{ fontSize: 11, color: '#9B98C0', marginTop: 1 }} numberOfLines={1}>{doc.eventName}</Text>
+                <Text style={{ fontSize: 11, color: '#607487', marginTop: 1 }} numberOfLines={1}>{doc.eventName}</Text>
               </View>
               <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                 {mode === 'view' && (
                   <>
-                    <TouchableOpacity onPress={() => printDecorDoc(doc)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#27ae6015', borderWidth: 1, borderColor: '#27ae6040' }}>
-                      <Text style={{ color: '#27ae60', fontSize: 12, fontWeight: '700' }}>🖨 Print</Text>
-                    </TouchableOpacity>
+                    <DecorPrintButton onPrint={withPrices => printDecorDoc(doc, withPrices)} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#27ae6015', borderWidth: 1, borderColor: '#27ae6040' }}>
+                      <Text style={{ color: '#27ae60', fontSize: 12, fontFamily: 'ManropeBold' }}>🖨 Print</Text>
+                    </DecorPrintButton>
                     <TouchableOpacity onPress={() => setMode('edit')} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#8e44ad15', borderWidth: 1, borderColor: '#8e44ad40' }}>
-                      <Text style={{ color: '#8e44ad', fontSize: 12, fontWeight: '700' }}>✏️ Edit</Text>
+                      <Text style={{ color: '#8e44ad', fontSize: 12, fontFamily: 'ManropeBold' }}>✏️ Edit</Text>
                     </TouchableOpacity>
                   </>
                 )}
                 {mode === 'edit' && (
                   <>
                     <TouchableOpacity onPress={() => setMode('view')} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#f0f0f8' }}>
-                      <Text style={{ color: '#666', fontSize: 12, fontWeight: '700' }}>Cancel</Text>
+                      <Text style={{ color: '#666', fontSize: 12, fontFamily: 'ManropeBold' }}>Cancel</Text>
                     </TouchableOpacity>
                     <TouchableOpacity onPress={handleSave} disabled={saving} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: saving ? '#ccc' : '#27ae60' }}>
-                      <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{saving ? 'Saving…' : '✓ Save'}</Text>
+                      <Text style={{ color: '#fff', fontSize: 12, fontFamily: 'ManropeBold' }}>{saving ? 'Saving…' : '✓ Save'}</Text>
                     </TouchableOpacity>
                   </>
                 )}
                 <TouchableOpacity onPress={onClose} style={{ padding: 6 }}>
-                  <Text style={{ color: '#9B98C0', fontSize: 18, fontWeight: '700' }}>✕</Text>
+                  <Text style={{ color: '#607487', fontSize: 18, fontFamily: 'ManropeBold' }}>✕</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -928,28 +924,28 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                       >
                         {doc.images.map((uri, i) => (
                           <TouchableOpacity key={i} activeOpacity={0.9} onPress={() => setFullImgIdx(i)}>
-                            <Image source={{ uri }} style={{ width: SW - 32, height: 240, borderRadius: 14, backgroundColor: '#1A1A2E' }} resizeMode="contain" />
+                            <Image source={{ uri }} style={{ width: SW - 32, height: 240, borderRadius: 14, backgroundColor: '#12283E' }} resizeMode="contain" />
                           </TouchableOpacity>
                         ))}
                       </ScrollView>
                       {doc.images.length > 1 && (
                         <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 8, gap: 6 }}>
                           {doc.images.map((_, i) => (
-                            <View key={i} style={{ width: i === activeImg ? 10 : 7, height: i === activeImg ? 10 : 7, borderRadius: 5, backgroundColor: i === activeImg ? '#7B61FF' : 'rgba(123,97,255,0.2)' }} />
+                            <View key={i} style={{ width: i === activeImg ? 10 : 7, height: i === activeImg ? 10 : 7, borderRadius: 5, backgroundColor: i === activeImg ? '#08756F' : 'rgba(8,117,111,0.2)' }} />
                           ))}
                         </View>
                       )}
                     </View>
                   )}
                   {doc.images.length === 0 && (
-                    <View style={{ backgroundColor: '#f8f8fc', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', padding: 20, alignItems: 'center', marginBottom: 14 }}>
+                    <View style={{ backgroundColor: '#f8f8fc', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', padding: 20, alignItems: 'center', marginBottom: 14 }}>
                       <Text style={{ fontSize: 24, marginBottom: 4 }}>🖼</Text>
-                      <Text style={{ fontSize: 12, color: '#9B98C0' }}>No images added to this decor</Text>
+                      <Text style={{ fontSize: 12, color: '#607487' }}>No images added to this decor</Text>
                     </View>
                   )}
 
                   {/* Info table */}
-                  <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', marginBottom: 14, overflow: 'hidden' }}>
+                  <View style={{ backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', marginBottom: 14, overflow: 'hidden' }}>
                     {[
                       ['Event Name', doc.eventName],
                       ['Customer',   doc.customerName],
@@ -960,8 +956,8 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                       ['Created',    fmtDateStr(doc.createdDate)],
                     ].map(([label, value], idx) => (
                       <View key={label} style={{ flexDirection: 'row', padding: 10, borderTopWidth: idx > 0 ? 1 : 0, borderTopColor: '#f4f4f4' }}>
-                        <Text style={{ flex: 1, fontSize: 12, color: '#9B98C0', fontWeight: '600' }}>{label}</Text>
-                        <Text style={{ flex: 2, fontSize: 13, color: '#1A1A2E', fontWeight: '500' }}>{value}</Text>
+                        <Text style={{ flex: 1, fontSize: 12, color: '#607487', fontFamily: 'ManropeSemiBold' }}>{label}</Text>
+                        <Text style={{ flex: 2, fontSize: 13, color: '#12283E', fontFamily: 'ManropeSemiBold' }}>{value}</Text>
                       </View>
                     ))}
                   </View>
@@ -969,11 +965,11 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                   {/* Decor items */}
                   {doc.decorItems.length > 0 && (
                     <>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#1A1A2E', marginBottom: 8 }}>Decor Items</Text>
-                      <View style={{ backgroundColor: '#fff', borderRadius: 10, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', marginBottom: 14 }}>
+                      <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E', marginBottom: 8 }}>Decor Items</Text>
+                      <View style={{ backgroundColor: '#fff', borderRadius: 10, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', marginBottom: 14 }}>
                         <View style={{ flexDirection: 'row', backgroundColor: '#f5f5fb', padding: 8 }}>
                           {['ITEM','QTY','RATE','TOTAL'].map((h, i) => (
-                            <Text key={h} style={{ flex: i === 0 ? 3 : i === 1 ? 1 : 2, fontSize: 11, fontWeight: '700', color: '#555', textAlign: i > 0 ? 'right' : 'left' }}>{h}</Text>
+                            <Text key={h} style={{ flex: i === 0 ? 3 : i === 1 ? 1 : 2, fontSize: 11, fontFamily: 'ManropeBold', color: '#555', textAlign: i > 0 ? 'right' : 'left' }}>{h}</Text>
                           ))}
                         </View>
                         {doc.decorItems.map((item, i) => (
@@ -981,12 +977,12 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                             <Text style={{ flex: 3, fontSize: 12, color: '#333' }} numberOfLines={1}>{item.name}</Text>
                             <Text style={{ flex: 1, fontSize: 12, color: '#555', textAlign: 'right' }}>{item.quantity}</Text>
                             <Text style={{ flex: 2, fontSize: 12, color: '#555', textAlign: 'right' }}>{fmtMoney(item.costPerUnit)}</Text>
-                            <Text style={{ flex: 2, fontSize: 12, fontWeight: '600', color: '#333', textAlign: 'right' }}>{fmtMoney(item.quantity * item.costPerUnit)}</Text>
+                            <Text style={{ flex: 2, fontSize: 12, fontFamily: 'ManropeSemiBold', color: '#333', textAlign: 'right' }}>{fmtMoney(item.quantity * item.costPerUnit)}</Text>
                           </View>
                         ))}
                         <View style={{ flexDirection: 'row', padding: 10, borderTopWidth: 2, borderTopColor: '#e0e0f0', backgroundColor: '#f9f9ff' }}>
-                          <Text style={{ flex: 6, fontSize: 13, fontWeight: '700', color: '#1A1A2E' }}>Total</Text>
-                          <Text style={{ flex: 2, fontSize: 13, fontWeight: '800', color: '#8e44ad', textAlign: 'right' }}>{fmtMoney(dTotal)}</Text>
+                          <Text style={{ flex: 6, fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E' }}>Total</Text>
+                          <Text style={{ flex: 2, fontSize: 13, fontFamily: 'ManropeExtraBold', color: '#8e44ad', textAlign: 'right' }}>{fmtMoney(dTotal)}</Text>
                         </View>
                       </View>
                     </>
@@ -995,12 +991,12 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                   {/* Required items */}
                   {doc.requiredItems.length > 0 && (
                     <>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#1A1A2E', marginBottom: 8 }}>Items Required</Text>
-                      <View style={{ backgroundColor: '#fff', borderRadius: 10, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', marginBottom: 14 }}>
+                      <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E', marginBottom: 8 }}>Items Required</Text>
+                      <View style={{ backgroundColor: '#fff', borderRadius: 10, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', marginBottom: 14 }}>
                         {doc.requiredItems.map((item, i) => (
                           <View key={item._id ?? i} style={{ flexDirection: 'row', alignItems: 'center', padding: 10, borderTopWidth: i > 0 ? 1 : 0, borderTopColor: '#f0f0f0' }}>
                             <Text style={{ flex: 2, fontSize: 12, color: '#333' }}>{item.name}</Text>
-                            <Text style={{ width: 36, fontSize: 12, color: '#9B98C0', textAlign: 'center' }}>×{item.quantity}</Text>
+                            <Text style={{ width: 36, fontSize: 12, color: '#607487', textAlign: 'center' }}>×{item.quantity}</Text>
                             <Text style={{ flex: 3, fontSize: 12, color: '#777' }}>{item.description || '—'}</Text>
                           </View>
                         ))}
@@ -1009,7 +1005,7 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                   )}
 
                   {/* Payment tiles */}
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#1A1A2E', marginBottom: 8 }}>Payment</Text>
+                  <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E', marginBottom: 8 }}>Payment</Text>
                   <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
                     {([
                       ['Total',   fmtMoney(dTotal),              '#8e44ad'],
@@ -1017,24 +1013,24 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                       ['Settled', fmtMoney(doc.settledAmount),   '#27ae60'],
                       ['Balance', fmtMoney(dBal),                dBal > 0 ? '#e74c3c' : '#27ae60'],
                     ] as [string, string, string][]).map(([lbl, val, col]) => (
-                      <View key={lbl} style={{ flex: 1, backgroundColor: '#fff', borderRadius: 10, padding: 8, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' }}>
-                        <Text style={{ fontSize: 9, color: '#9B98C0', marginBottom: 2 }}>{lbl}</Text>
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: col }}>{val}</Text>
+                      <View key={lbl} style={{ flex: 1, backgroundColor: '#fff', borderRadius: 10, padding: 8, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' }}>
+                        <Text style={{ fontSize: 9, color: '#607487', marginBottom: 2 }}>{lbl}</Text>
+                        <Text style={{ fontSize: 12, fontFamily: 'ManropeExtraBold', color: col }}>{val}</Text>
                       </View>
                     ))}
                   </View>
 
                   {/* Payment status */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', marginBottom: 14 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', marginBottom: 14 }}>
                     <Text style={{ flex: 1, fontSize: 13, color: '#555' }}>Payment Status</Text>
                     <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: sc + '20' }}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: sc, textTransform: 'capitalize' }}>{doc.paymentStatus}</Text>
+                      <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: sc, textTransform: 'capitalize' }}>{doc.paymentStatus}</Text>
                     </View>
                   </View>
 
                   {!!doc.comments && (
-                    <View style={{ backgroundColor: '#fff', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', marginBottom: 14 }}>
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#9B98C0', marginBottom: 4 }}>NOTES</Text>
+                    <View style={{ backgroundColor: '#fff', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', marginBottom: 14 }}>
+                      <Text style={{ fontSize: 11, fontFamily: 'ManropeBold', color: '#607487', marginBottom: 4 }}>NOTES</Text>
                       <Text style={{ fontSize: 13, color: '#444', fontStyle: 'italic' }}>"{doc.comments}"</Text>
                     </View>
                   )}
@@ -1043,29 +1039,29 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                 <>
                   {/* ── EDIT MODE ── */}
                   {/* Image section — edit mode */}
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#555', marginBottom: 8 }}>
+                  <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#555', marginBottom: 8 }}>
                     Photos {images.length > 0 ? `(${images.length})` : ''}
                   </Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
                     {images.map((uri, i) => (
                       <View key={i} style={{ marginRight: 8, position: 'relative' }}>
                         <TouchableOpacity activeOpacity={0.85} onPress={() => setFullImgIdx(i)}>
-                          <Image source={{ uri }} style={{ width: 90, height: 90, borderRadius: 12, backgroundColor: '#1A1A2E' }} resizeMode="contain" />
+                          <Image source={{ uri }} style={{ width: 90, height: 90, borderRadius: 12, backgroundColor: '#12283E' }} resizeMode="contain" />
                         </TouchableOpacity>
                         <TouchableOpacity
                           onPress={() => removeImage(i)}
                           style={{ position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' }}
                         >
-                          <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>✕</Text>
+                          <Text style={{ color: '#fff', fontSize: 10, fontFamily: 'ManropeBold' }}>✕</Text>
                         </TouchableOpacity>
                       </View>
                     ))}
                     <TouchableOpacity
                       onPress={pickImages} disabled={uploading}
-                      style={{ width: 90, height: 90, borderRadius: 12, borderWidth: 2, borderColor: '#7B61FF', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(123,97,255,0.04)' }}
+                      style={{ width: 90, height: 90, borderRadius: 12, borderWidth: 2, borderColor: '#08756F', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(8,117,111,0.04)' }}
                     >
-                      <Text style={{ fontSize: 26, color: '#7B61FF', fontWeight: '300' }}>{uploading ? '…' : '+'}</Text>
-                      <Text style={{ fontSize: 10, color: '#7B61FF', fontWeight: '700', marginTop: 2 }}>{uploading ? 'Uploading…' : 'Add Photos'}</Text>
+                      <Text style={{ fontSize: 26, color: '#08756F', fontWeight: '300' }}>{uploading ? '…' : '+'}</Text>
+                      <Text style={{ fontSize: 10, color: '#08756F', fontFamily: 'ManropeBold', marginTop: 2 }}>{uploading ? 'Uploading…' : 'Add Photos'}</Text>
                     </TouchableOpacity>
                   </ScrollView>
 
@@ -1101,13 +1097,13 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                   </View>
 
                   <View style={{ height: 1, backgroundColor: '#e8eaf0', marginBottom: 14 }} />
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#555', marginBottom: 8 }}>Decor Items</Text>
+                  <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#555', marginBottom: 8 }}>Decor Items</Text>
 
                   {decorItems.map((item, idx) => (
-                    <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 8, padding: 10, marginBottom: 6, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' }}>
+                    <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 8, padding: 10, marginBottom: 6, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' }}>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontWeight: '600', color: '#1A1A2E' }}>{item.name}</Text>
-                        <Text style={{ fontSize: 11, color: '#9B98C0' }}>{item.quantity} × {fmtMoney(item.costPerUnit)} = {fmtMoney(item.quantity * item.costPerUnit)}</Text>
+                        <Text style={{ fontSize: 13, fontFamily: 'ManropeSemiBold', color: '#12283E' }}>{item.name}</Text>
+                        <Text style={{ fontSize: 11, color: '#607487' }}>{item.quantity} × {fmtMoney(item.costPerUnit)} = {fmtMoney(item.quantity * item.costPerUnit)}</Text>
                       </View>
                       <TouchableOpacity onPress={() => removeDecorItem(idx)} style={{ padding: 6, borderRadius: 6, backgroundColor: '#e74c3c12' }}>
                         <Text style={{ color: '#e74c3c', fontSize: 13 }}>✕</Text>
@@ -1116,31 +1112,31 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                   ))}
 
                   <View style={{ backgroundColor: '#f9f9ff', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#e0e0f0', marginBottom: 10 }}>
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#9B98C0', marginBottom: 6 }}>ADD ITEM</Text>
+                    <Text style={{ fontSize: 11, fontFamily: 'ManropeBold', color: '#607487', marginBottom: 6 }}>ADD ITEM</Text>
                     <TextInput style={[det.input, { marginBottom: 6 }]} value={newItemName} onChangeText={setNewItemName} placeholder="Item name" />
                     <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
                       <TextInput style={[det.input, { flex: 1 }]} value={newItemQty} onChangeText={setNewItemQty} placeholder="Qty" keyboardType="number-pad" />
                       <TextInput style={[det.input, { flex: 2 }]} value={newItemCost} onChangeText={setNewItemCost} placeholder="Cost / unit (₹)" keyboardType="number-pad" />
                     </View>
                     <TouchableOpacity style={{ backgroundColor: '#8e44ad', borderRadius: 8, padding: 9, alignItems: 'center' }} onPress={addDecorItem}>
-                      <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>+ Add Item</Text>
+                      <Text style={{ color: '#fff', fontSize: 13, fontFamily: 'ManropeBold' }}>+ Add Item</Text>
                     </TouchableOpacity>
                   </View>
 
                   {decorItems.length > 0 && (
                     <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 14 }}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#8e44ad' }}>Subtotal: {fmtMoney(decorTotal)}</Text>
+                      <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#8e44ad' }}>Subtotal: {fmtMoney(decorTotal)}</Text>
                     </View>
                   )}
 
                   <View style={{ height: 1, backgroundColor: '#e8eaf0', marginBottom: 14 }} />
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#555', marginBottom: 8 }}>Items Required</Text>
+                  <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#555', marginBottom: 8 }}>Items Required</Text>
 
                   {reqItems.map((item, idx) => (
-                    <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 8, padding: 10, marginBottom: 6, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' }}>
+                    <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 8, padding: 10, marginBottom: 6, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' }}>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontWeight: '600', color: '#1A1A2E' }}>{item.name} ×{item.quantity}</Text>
-                        {!!item.description && <Text style={{ fontSize: 11, color: '#9B98C0' }}>{item.description}</Text>}
+                        <Text style={{ fontSize: 13, fontFamily: 'ManropeSemiBold', color: '#12283E' }}>{item.name} ×{item.quantity}</Text>
+                        {!!item.description && <Text style={{ fontSize: 11, color: '#607487' }}>{item.description}</Text>}
                       </View>
                       <TouchableOpacity onPress={() => removeReqItem(idx)} style={{ padding: 6, borderRadius: 6, backgroundColor: '#e74c3c12' }}>
                         <Text style={{ color: '#e74c3c', fontSize: 13 }}>✕</Text>
@@ -1149,19 +1145,19 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                   ))}
 
                   <View style={{ backgroundColor: '#f9f9ff', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#e0e0f0', marginBottom: 14 }}>
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#9B98C0', marginBottom: 6 }}>ADD REQUIRED ITEM</Text>
+                    <Text style={{ fontSize: 11, fontFamily: 'ManropeBold', color: '#607487', marginBottom: 6 }}>ADD REQUIRED ITEM</Text>
                     <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
                       <TextInput style={[det.input, { flex: 2 }]} value={newReqName} onChangeText={setNewReqName} placeholder="Item name" />
                       <TextInput style={[det.input, { flex: 1 }]} value={newReqQty} onChangeText={setNewReqQty} placeholder="Qty" keyboardType="number-pad" />
                     </View>
                     <TextInput style={[det.input, { marginBottom: 8 }]} value={newReqDesc} onChangeText={setNewReqDesc} placeholder="Description (optional)" />
                     <TouchableOpacity style={{ backgroundColor: '#2980b9', borderRadius: 8, padding: 9, alignItems: 'center' }} onPress={addReqItem}>
-                      <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>+ Add Required Item</Text>
+                      <Text style={{ color: '#fff', fontSize: 13, fontFamily: 'ManropeBold' }}>+ Add Required Item</Text>
                     </TouchableOpacity>
                   </View>
 
                   <View style={{ height: 1, backgroundColor: '#e8eaf0', marginBottom: 14 }} />
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#555', marginBottom: 8 }}>Payment Details</Text>
+                  <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#555', marginBottom: 8 }}>Payment Details</Text>
 
                   <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
                     <View style={{ flex: 1 }}>
@@ -1179,7 +1175,7 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                     {(['pending', 'partial', 'completed'] as const).map(s => (
                       <TouchableOpacity key={s} onPress={() => setPayStatus(s)}
                         style={{ flex: 1, padding: 8, borderRadius: 8, alignItems: 'center', backgroundColor: payStatus === s ? (s === 'completed' ? '#27ae60' : s === 'partial' ? '#f39c12' : '#e74c3c') : '#f0f0f8', borderWidth: 1, borderColor: payStatus === s ? 'transparent' : '#e0e0f0' }}>
-                        <Text style={{ fontSize: 12, fontWeight: '700', textTransform: 'capitalize', color: payStatus === s ? '#fff' : '#555' }}>{s}</Text>
+                        <Text style={{ fontSize: 12, fontFamily: 'ManropeBold', textTransform: 'capitalize', color: payStatus === s ? '#fff' : '#555' }}>{s}</Text>
                       </TouchableOpacity>
                     ))}
                   </View>
@@ -1192,8 +1188,8 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                         ['Balance',   fmtMoney(balance),     balance > 0 ? '#e74c3c' : '#27ae60'],
                       ].map(([lbl, val, col]) => (
                         <View key={lbl} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                          <Text style={{ fontSize: 12, color: '#9B98C0' }}>{lbl}</Text>
-                          <Text style={{ fontSize: 13, fontWeight: '700', color: col }}>{val}</Text>
+                          <Text style={{ fontSize: 12, color: '#607487' }}>{lbl}</Text>
+                          <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: col }}>{val}</Text>
                         </View>
                       ))}
                     </View>
@@ -1203,7 +1199,7 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
                   <TextInput style={[det.input, { height: 80, textAlignVertical: 'top', marginBottom: 16 }]}
                     value={comments} onChangeText={setComments} placeholder="Any notes about this decor…" multiline />
 
-                  <TouchableOpacity style={[det.saveBtn, { backgroundColor: saving ? '#9B98C0' : '#27ae60', marginBottom: 10 }]} onPress={handleSave} disabled={saving}>
+                  <TouchableOpacity style={[det.saveBtn, { backgroundColor: saving ? '#AEC3D3' : '#27ae60', marginBottom: 10 }]} onPress={handleSave} disabled={saving}>
                     <Text style={det.saveTxt}>{saving ? 'Saving…' : '✓ Save Changes'}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={det.closeBtn} onPress={() => setMode('view')}>
@@ -1538,7 +1534,6 @@ function BookingDetailModal({
 
   const ec      = elecCharge(booking);
   const ac      = acCharge(booking);
-  const acCost  = acInternalCost(booking);
   const tc      = totalCost(booking);
   const te      = totalExpenses(booking);
   const balance        = tc - totalAdvancePaid(booking);
@@ -1749,7 +1744,7 @@ function BookingDetailModal({
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
                 <Text style={det.sectionTitle}>💳 Payment History</Text>
                 {paymentLocked && booking.status === 'paid' && (
-                  <Text style={{ fontSize: 11, color: '#1abc9c', fontWeight: '700' }}>🔒 Locked</Text>
+                  <Text style={{ fontSize: 11, color: '#1abc9c', fontFamily: 'ManropeBold' }}>🔒 Locked</Text>
                 )}
               </View>
               <Text style={det.sectionHint}>Payments received from customer</Text>
@@ -1828,7 +1823,7 @@ function BookingDetailModal({
                       maxLength={5}
                     />
                   </View>
-                  <TouchableOpacity style={[det.saveBtn, { marginTop: 10, backgroundColor: editingPaymentId ? '#f39c12' : '#7B61FF' }]} onPress={addPayment}>
+                  <TouchableOpacity style={[det.saveBtn, { marginTop: 10, backgroundColor: editingPaymentId ? '#f39c12' : '#08756F' }]} onPress={addPayment}>
                     <Text style={det.saveTxt}>{editingPaymentId ? '✓  Update Payment' : '+ Add Payment'}</Text>
                   </TouchableOpacity>
                 </View>
@@ -1888,7 +1883,7 @@ function BookingDetailModal({
                     </View>
                     <View style={det.calcRow}>
                       <Text style={det.calcLabel}>Electricity Charge</Text>
-                      <Text style={[det.calcValue, { color: '#e67e22', fontWeight: '700' }]}>{fmtMoney(charge)}</Text>
+                      <Text style={[det.calcValue, { color: '#e67e22', fontFamily: 'ManropeBold' }]}>{fmtMoney(charge)}</Text>
                     </View>
                     <View style={det.calcDivider} />
                     <View style={det.calcRow}>
@@ -2012,11 +2007,11 @@ function BookingDetailModal({
                     {/* Header row */}
                     <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 6 }}>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontWeight: '800', color: '#1A1A2E', fontSize: 15 }} numberOfLines={1}>{d.eventName}</Text>
+                        <Text style={{ fontFamily: 'ManropeExtraBold', color: '#12283E', fontSize: 15 }} numberOfLines={1}>{d.eventName}</Text>
                         <Text style={{ color: '#666', fontSize: 12, marginTop: 1 }}>{d.customerName}  ·  {d.mobile}</Text>
                       </View>
                       <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: sc + '20', marginLeft: 8 }}>
-                        <Text style={{ color: sc, fontSize: 11, fontWeight: '700' }}>
+                        <Text style={{ color: sc, fontSize: 11, fontFamily: 'ManropeBold' }}>
                           {d.paymentStatus.charAt(0).toUpperCase() + d.paymentStatus.slice(1)}
                         </Text>
                       </View>
@@ -2026,19 +2021,19 @@ function BookingDetailModal({
                     <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
                       <TouchableOpacity onPress={() => setActiveDecor({ decor: d, mode: 'view' })}
                         style={{ flex: 1, paddingVertical: 6, borderRadius: 7, backgroundColor: '#3498db15', borderWidth: 1, borderColor: '#3498db40', alignItems: 'center' }}>
-                        <Text style={{ color: '#3498db', fontSize: 11, fontWeight: '700' }}>👁 View</Text>
+                        <Text style={{ color: '#3498db', fontSize: 11, fontFamily: 'ManropeBold' }}>👁 View</Text>
                       </TouchableOpacity>
                       <TouchableOpacity onPress={() => setActiveDecor({ decor: d, mode: 'edit' })}
                         style={{ flex: 1, paddingVertical: 6, borderRadius: 7, backgroundColor: '#8e44ad15', borderWidth: 1, borderColor: '#8e44ad40', alignItems: 'center' }}>
-                        <Text style={{ color: '#8e44ad', fontSize: 11, fontWeight: '700' }}>✏️ Edit</Text>
+                        <Text style={{ color: '#8e44ad', fontSize: 11, fontFamily: 'ManropeBold' }}>✏️ Edit</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={() => printDecorDoc(d)}
+                      <DecorPrintButton onPrint={withPrices => printDecorDoc(d, withPrices)}
                         style={{ flex: 1, paddingVertical: 6, borderRadius: 7, backgroundColor: '#27ae6015', borderWidth: 1, borderColor: '#27ae6040', alignItems: 'center' }}>
-                        <Text style={{ color: '#27ae60', fontSize: 11, fontWeight: '700' }}>🖨 Print</Text>
-                      </TouchableOpacity>
+                        <Text style={{ color: '#27ae60', fontSize: 11, fontFamily: 'ManropeBold' }}>🖨 Print</Text>
+                      </DecorPrintButton>
                       <TouchableOpacity onPress={() => unlinkDecor(d)}
                         style={{ flex: 1, paddingVertical: 6, borderRadius: 7, backgroundColor: '#e74c3c12', borderWidth: 1, borderColor: '#e74c3c40', alignItems: 'center' }}>
-                        <Text style={{ color: '#e74c3c', fontSize: 11, fontWeight: '700' }}>✕ Unlink</Text>
+                        <Text style={{ color: '#e74c3c', fontSize: 11, fontFamily: 'ManropeBold' }}>✕ Unlink</Text>
                       </TouchableOpacity>
                     </View>
 
@@ -2057,19 +2052,19 @@ function BookingDetailModal({
 
                     {/* Decor items list */}
                     {d.decorItems.length > 0 && (
-                      <View style={{ marginBottom: 10, backgroundColor: '#fff', borderRadius: 8, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' }}>
+                      <View style={{ marginBottom: 10, backgroundColor: '#fff', borderRadius: 8, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' }}>
                         <View style={{ flexDirection: 'row', backgroundColor: '#f5f5fb', padding: 8 }}>
-                          <Text style={{ flex: 3, fontSize: 11, fontWeight: '700', color: '#555' }}>ITEM</Text>
-                          <Text style={{ flex: 1, fontSize: 11, fontWeight: '700', color: '#555', textAlign: 'right' }}>QTY</Text>
-                          <Text style={{ flex: 2, fontSize: 11, fontWeight: '700', color: '#555', textAlign: 'right' }}>RATE</Text>
-                          <Text style={{ flex: 2, fontSize: 11, fontWeight: '700', color: '#555', textAlign: 'right' }}>TOTAL</Text>
+                          <Text style={{ flex: 3, fontSize: 11, fontFamily: 'ManropeBold', color: '#555' }}>ITEM</Text>
+                          <Text style={{ flex: 1, fontSize: 11, fontFamily: 'ManropeBold', color: '#555', textAlign: 'right' }}>QTY</Text>
+                          <Text style={{ flex: 2, fontSize: 11, fontFamily: 'ManropeBold', color: '#555', textAlign: 'right' }}>RATE</Text>
+                          <Text style={{ flex: 2, fontSize: 11, fontFamily: 'ManropeBold', color: '#555', textAlign: 'right' }}>TOTAL</Text>
                         </View>
                         {d.decorItems.map((item, i) => (
                           <View key={item._id ?? i} style={{ flexDirection: 'row', padding: 8, borderTopWidth: 1, borderTopColor: '#f0f0f0' }}>
                             <Text style={{ flex: 3, fontSize: 12, color: '#333' }} numberOfLines={1}>{item.name}</Text>
                             <Text style={{ flex: 1, fontSize: 12, color: '#555', textAlign: 'right' }}>{item.quantity}</Text>
                             <Text style={{ flex: 2, fontSize: 12, color: '#555', textAlign: 'right' }}>{fmtMoney(item.costPerUnit)}</Text>
-                            <Text style={{ flex: 2, fontSize: 12, fontWeight: '600', color: '#333', textAlign: 'right' }}>{fmtMoney(item.quantity * item.costPerUnit)}</Text>
+                            <Text style={{ flex: 2, fontSize: 12, fontFamily: 'ManropeSemiBold', color: '#333', textAlign: 'right' }}>{fmtMoney(item.quantity * item.costPerUnit)}</Text>
                           </View>
                         ))}
                       </View>
@@ -2092,9 +2087,9 @@ function BookingDetailModal({
                         ['Settled',   fmtMoney(d.settledAmount),   '#27ae60', null],
                         ['Balance',   fmtMoney(balance), balance > 0 ? '#e74c3c' : '#27ae60', null],
                       ].map(([lbl, val, col, sub]) => (
-                        <View key={lbl as string} style={{ flex: 1, backgroundColor: '#fff', borderRadius: 8, padding: 7, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' }}>
-                          <Text style={{ fontSize: 9, color: '#9B98C0', marginBottom: 2 }}>{lbl}</Text>
-                          <Text style={{ fontSize: 12, fontWeight: '800', color: col as string }}>{val}</Text>
+                        <View key={lbl as string} style={{ flex: 1, backgroundColor: '#fff', borderRadius: 8, padding: 7, alignItems: 'center', borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' }}>
+                          <Text style={{ fontSize: 9, color: '#607487', marginBottom: 2 }}>{lbl}</Text>
+                          <Text style={{ fontSize: 12, fontFamily: 'ManropeExtraBold', color: col as string }}>{val}</Text>
                           {!!sub && <Text style={{ fontSize: 8, color: '#C5C0E0', marginTop: 1 }}>{sub as string}</Text>}
                         </View>
                       ))}
@@ -2114,7 +2109,7 @@ function BookingDetailModal({
                 onPress={() => { setDecorPickerSearch(''); setShowDecorPicker(true); }}
                 disabled={linkingDecor}
               >
-                <Text style={{ color: '#8e44ad', fontSize: 14, fontWeight: '700' }}>
+                <Text style={{ color: '#8e44ad', fontSize: 14, fontFamily: 'ManropeBold' }}>
                   {linkingDecor ? '⏳ Linking…' : `🔗  ${linkedDecors.length > 0 ? 'Add Another Decor' : 'Select a Decor'}`}
                 </Text>
               </TouchableOpacity>
@@ -2145,7 +2140,7 @@ function BookingDetailModal({
                       )}
                       <View style={det.calcRow}>
                         <Text style={det.calcLabel}>+ Decor</Text>
-                        <Text style={[det.calcValue, { color: '#8e44ad', fontWeight: '700' }]}>{fmtMoney(Number(decorInput))}</Text>
+                        <Text style={[det.calcValue, { color: '#8e44ad', fontFamily: 'ManropeBold' }]}>{fmtMoney(Number(decorInput))}</Text>
                       </View>
                       <View style={det.calcDivider} />
                       <View style={det.calcRow}>
@@ -2302,8 +2297,8 @@ function BookingDetailModal({
                       <Text style={det.finBVal}>{fmtMoney(tc)}</Text>
                     </View>
                     <View style={det.finBRow}>
-                      <Text style={[det.finBLabel, { color: '#27ae60', fontWeight: '700' }]}>🎁 Discount</Text>
-                      <Text style={[det.finBVal, { color: '#27ae60', fontWeight: '700' }]}>− {fmtMoney(discountAmt)}</Text>
+                      <Text style={[det.finBLabel, { color: '#27ae60', fontFamily: 'ManropeBold' }]}>🎁 Discount</Text>
+                      <Text style={[det.finBVal, { color: '#27ae60', fontFamily: 'ManropeBold' }]}>− {fmtMoney(discountAmt)}</Text>
                     </View>
                   </>
                 )}
@@ -2323,7 +2318,7 @@ function BookingDetailModal({
                     <View key={p.id} style={det.finBRow}>
                       <View style={{ flex: 1 }}>
                         <Text style={det.finBLabel}>{MODE_ICON[p.mode]}  {p.mode}</Text>
-                        <Text style={{ fontSize: 11, color: '#9B98C0', marginTop: 1 }}>{p.date}  ·  {p.time}</Text>
+                        <Text style={{ fontSize: 11, color: '#607487', marginTop: 1 }}>{p.date}  ·  {p.time}</Text>
                       </View>
                       <Text style={[det.finBVal, { color: '#27ae60' }]}>{fmtMoney(p.amount)}</Text>
                     </View>
@@ -2361,7 +2356,7 @@ function BookingDetailModal({
                 <View style={det.balPayBox}>
                   <Text style={det.balPayTitle}>Collect Payment</Text>
                   <Text style={{ fontSize: 11, color: '#999', marginBottom: 10 }}>
-                    Enter the amount received. Tap <Text style={{ fontWeight: '700', color: '#f39c12' }}>Payment Completed</Text> to settle and close — even if a balance remains.
+                    Enter the amount received. Tap <Text style={{ fontFamily: 'ManropeBold', color: '#f39c12' }}>Payment Completed</Text> to settle and close — even if a balance remains.
                   </Text>
 
                   <Text style={det.inputLabel}>Payment Mode</Text>
@@ -2379,7 +2374,7 @@ function BookingDetailModal({
                       onPress={() => setBalAmount(balance.toString())}
                       style={{ backgroundColor: '#eaf4ff', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: '#a8d4f5' }}
                     >
-                      <Text style={{ fontSize: 11, color: '#2980b9', fontWeight: '700' }}>Fill {fmtMoney(balance)} ↗</Text>
+                      <Text style={{ fontSize: 11, color: '#2980b9', fontFamily: 'ManropeBold' }}>Fill {fmtMoney(balance)} ↗</Text>
                     </TouchableOpacity>
                   </View>
                   <TextInput
@@ -2416,16 +2411,10 @@ function BookingDetailModal({
                   <Text style={[det.finVal, { color: '#ff7675' }]}>− {fmtMoney(discountAmt)}</Text>
                 </View>
               )}
-              {acCost > 0 && (
-                <View style={det.finRow}>
-                  <Text style={det.finLabel}>❄️ AC Internal ({booking.acHours} hr{booking.acHours !== 1 ? 's' : ''} × ₹1,500)</Text>
-                  <Text style={[det.finVal, { color: '#ff7675' }]}>− {fmtMoney(acCost)}</Text>
-                </View>
-              )}
               {te > 0 && (
                 <>
                   <View style={det.finRow}>
-                    <Text style={det.finLabel}>Other Expenses</Text>
+                    <Text style={det.finLabel}>Expenses</Text>
                     <Text style={[det.finVal, { color: '#ff7675' }]}>− {fmtMoney(te)}</Text>
                   </View>
                   {booking.expenses.map(e => (
@@ -2441,9 +2430,9 @@ function BookingDetailModal({
                 <Text style={det.finTotalLabel}>Net Profit</Text>
                 <Text style={[det.finTotalVal, { color: net >= 0 ? '#2ecc71' : '#ff7675' }]}>{fmtMoney(net)}</Text>
               </View>
-              {(te > 0 || acCost > 0) && (
+              {(te > 0 || discountAmt > 0) && (
                 <Text style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 6, textAlign: 'center' }}>
-                  Revenue − AC internal cost − Other expenses
+                  Revenue &minus; Discounts &minus; Expenses
                 </Text>
               )}
             </View>
@@ -2473,11 +2462,11 @@ function BookingDetailModal({
           style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '78%', padding: 16 }}
           onStartShouldSetResponder={() => true}
         >
-          <Text style={{ fontSize: 16, fontWeight: '700', color: '#1A1A2E', marginBottom: 4 }}>Select a Decor</Text>
-          <Text style={{ fontSize: 12, color: '#9B98C0', marginBottom: 12 }}>Only decors not linked to another booking are shown</Text>
+          <Text style={{ fontSize: 16, fontFamily: 'ManropeBold', color: '#12283E', marginBottom: 4 }}>Select a Decor</Text>
+          <Text style={{ fontSize: 12, color: '#607487', marginBottom: 12 }}>Only decors not linked to another booking are shown</Text>
           <TextInput
-            style={{ backgroundColor: '#F7F5FF', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', padding: 10, marginBottom: 10, fontSize: 14, color: '#1A1A2E' }}
-            placeholder="Search event, customer, mobile…" placeholderTextColor="#9B98C0"
+            style={{ backgroundColor: '#F6F9FB', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', padding: 10, marginBottom: 10, fontSize: 14, color: '#12283E' }}
+            placeholder="Search event, customer, mobile…" placeholderTextColor="#AEC3D3"
             value={decorPickerSearch} onChangeText={setDecorPickerSearch} autoFocus
           />
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -2491,10 +2480,10 @@ function BookingDetailModal({
                   d.mobile.includes(q);
               });
               if (available.length === 0) {
-                return <Text style={{ color: '#9B98C0', textAlign: 'center', padding: 24 }}>No decors available to link</Text>;
+                return <Text style={{ color: '#607487', textAlign: 'center', padding: 24 }}>No decors available to link</Text>;
               }
               if (filtered.length === 0) {
-                return <Text style={{ color: '#9B98C0', textAlign: 'center', padding: 24 }}>No results for "{decorPickerSearch}"</Text>;
+                return <Text style={{ color: '#607487', textAlign: 'center', padding: 24 }}>No results for "{decorPickerSearch}"</Text>;
               }
               return filtered.map(d => {
                 const isLinked = linkedDecors.some(ld => ld._id === d._id);
@@ -2510,17 +2499,17 @@ function BookingDetailModal({
                     activeOpacity={isLinked ? 1 : 0.75}
                   >
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#1A1A2E', flex: 1, marginRight: 8 }}>{d.eventName}</Text>
+                      <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E', flex: 1, marginRight: 8 }}>{d.eventName}</Text>
                       <View style={{ backgroundColor: statusBg, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
-                        <Text style={{ fontSize: 10, fontWeight: '700', color: statusColor, textTransform: 'capitalize' }}>{d.paymentStatus}</Text>
+                        <Text style={{ fontSize: 10, fontFamily: 'ManropeBold', color: statusColor, textTransform: 'capitalize' }}>{d.paymentStatus}</Text>
                       </View>
                     </View>
                     <Text style={{ fontSize: 12, color: '#555', marginTop: 3 }}>{d.customerName}  ·  {d.mobile}</Text>
                     {!!d.eventDate && <Text style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{d.eventDate}  {d.eventType ? `· ${d.eventType}` : ''}</Text>}
-                    {decorTotal > 0 && <Text style={{ fontSize: 12, color: '#8e44ad', marginTop: 3, fontWeight: '600' }}>Total: {fmtMoney(decorTotal)}</Text>}
+                    {decorTotal > 0 && <Text style={{ fontSize: 12, color: '#8e44ad', marginTop: 3, fontFamily: 'ManropeSemiBold' }}>Total: {fmtMoney(decorTotal)}</Text>}
                     {isLinked && (
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-                        <Text style={{ fontSize: 11, color: '#8e44ad', fontWeight: '700' }}>✓ Already linked to this booking</Text>
+                        <Text style={{ fontSize: 11, color: '#8e44ad', fontFamily: 'ManropeBold' }}>✓ Already linked to this booking</Text>
                       </View>
                     )}
                   </TouchableOpacity>
@@ -2771,8 +2760,8 @@ export default function BookingsScreen() {
 
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#EEF0FF' }}>
-        <Text style={{ fontSize: 15, color: '#9B98C0' }}>Loading bookings…</Text>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F1F5F7' }}>
+        <Text style={{ fontSize: 15, color: '#607487' }}>Loading bookings…</Text>
       </View>
     );
   }
@@ -2941,287 +2930,287 @@ export default function BookingsScreen() {
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container:      { flex: 1, backgroundColor: '#EEF0FF' },
+  container:      { flex: 1, backgroundColor: '#F1F5F7' },
   filterRow:      { marginTop: 4 },
   filterContent:  { paddingHorizontal: 16, gap: 8, paddingVertical: 10 },
-  chip:           { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' },
-  chipActive:     { backgroundColor: '#7B61FF', borderColor: '#7B61FF' },
-  chipText:       { fontSize: 13, color: '#6E6E8D', fontWeight: '500' },
-  chipTextActive: { color: '#fff', fontWeight: '700' },
-  summary:            { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#7B61FF', marginHorizontal: 16, marginBottom: 16, borderRadius: 18, overflow: 'hidden', shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 4 },
+  chip:           { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' },
+  chipActive:     { backgroundColor: '#08756F', borderColor: '#08756F' },
+  chipText:       { fontSize: 13, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
+  chipTextActive: { color: '#fff', fontFamily: 'ManropeBold' },
+  summary:            { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#08756F', marginHorizontal: 16, marginBottom: 16, borderRadius: 18, overflow: 'hidden', shadowColor: '#102B43', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 12, elevation: 4 },
   summaryItem:        { width: '50%', alignItems: 'center', paddingVertical: 16, paddingHorizontal: 8 },
   summaryItemRight:   { borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.22)' },
   summaryItemBottom:  { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.22)' },
-  summaryNum:         { fontSize: 14, fontWeight: '800', color: '#fff' },
-  summaryLabel:       { fontSize: 10, color: 'rgba(255,255,255,0.72)', marginTop: 3, fontWeight: '500', textAlign: 'center' },
+  summaryNum:         { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#fff' },
+  summaryLabel:       { fontSize: 10, color: 'rgba(255,255,255,0.72)', marginTop: 3, fontFamily: 'ManropeSemiBold', textAlign: 'center' },
   summaryDiv:         { width: 1, backgroundColor: 'rgba(255,255,255,0.25)' },
   statusRow:      { flexDirection: 'row', gap: 10, marginHorizontal: 16, marginBottom: 16 },
-  statusChip:     { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, borderWidth: 1 },
-  statusChipNum:  { fontSize: 21, fontWeight: '800' },
-  statusChipLabel:{ fontSize: 10, fontWeight: '700', marginTop: 3, letterSpacing: 0.2 },
+  statusChip:     { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 11, borderWidth: 1 },
+  statusChipNum:  { fontSize: 21, fontFamily: 'ManropeExtraBold' },
+  statusChipLabel:{ fontSize: 10, fontFamily: 'ManropeBold', marginTop: 3, letterSpacing: 0.2 },
   sectionRow:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 10 },
-  sectionTitle:   { fontSize: 16, fontWeight: '700', color: '#1A1A2E', letterSpacing: -0.2 },
-  clearBtn:       { fontSize: 13, color: '#7B61FF', fontWeight: '600' },
-  empty:          { textAlign: 'center', color: '#9B98C0', marginTop: 48, fontSize: 15, fontWeight: '500' },
-  fab:            { position: 'absolute', bottom: 28, right: 24, width: 60, height: 60, borderRadius: 30, backgroundColor: '#7B61FF', alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.45, shadowRadius: 12 },
+  sectionTitle:   { fontSize: 16, fontFamily: 'ManropeBold', color: '#12283E', letterSpacing: -0.2 },
+  clearBtn:       { fontSize: 13, color: '#08756F', fontFamily: 'ManropeSemiBold' },
+  empty:          { textAlign: 'center', color: '#607487', marginTop: 48, fontSize: 15, fontFamily: 'ManropeSemiBold' },
+  fab:            { position: 'absolute', bottom: 28, right: 24, width: 60, height: 60, borderRadius: 30, backgroundColor: '#08756F', alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#102B43', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.45, shadowRadius: 12 },
   fabIcon:        { fontSize: 30, color: '#fff', lineHeight: 34 },
 });
 
 const cal = StyleSheet.create({
-  container:      { backgroundColor: '#FFFFFF', margin: 16, borderRadius: 20, padding: 14, elevation: 2, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 10 },
+  container:      { backgroundColor: '#FFFFFF', margin: 16, borderRadius: 20, padding: 14, elevation: 2, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 10 },
   header:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  navBtn:         { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(123,97,255,0.1)', alignItems: 'center', justifyContent: 'center' },
-  navText:        { fontSize: 18, color: '#7B61FF', fontWeight: '700' },
-  monthTitle:     { fontSize: 17, fontWeight: '800', color: '#1A1A2E', letterSpacing: -0.2 },
+  navBtn:         { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(8,117,111,0.1)', alignItems: 'center', justifyContent: 'center' },
+  navText:        { fontSize: 18, color: '#08756F', fontFamily: 'ManropeBold' },
+  monthTitle:     { fontSize: 17, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.2 },
   row:            { flexDirection: 'row' },
-  dayName:        { flex: 1, textAlign: 'center', fontSize: 10, fontWeight: '700', color: '#9B98C0', paddingVertical: 4 },
+  dayName:        { flex: 1, textAlign: 'center', fontSize: 10, fontFamily: 'ManropeBold', color: '#607487', paddingVertical: 4 },
   cell:           { flex: 1, alignItems: 'stretch', paddingVertical: 4, paddingHorizontal: 1, minHeight: 62 },
-  selectedCell:   { backgroundColor: 'rgba(123,97,255,0.1)', borderRadius: 10 },
-  todayCell:      { borderWidth: 1.5, borderColor: '#7B61FF', borderRadius: 10 },
-  dayNum:         { fontSize: 11, color: '#1A1A2E', fontWeight: '600', textAlign: 'center', marginBottom: 2 },
-  selectedDayNum: { color: '#7B61FF', fontWeight: '800' },
-  todayDayNum:    { color: '#7B61FF', fontWeight: '800' },
+  selectedCell:   { backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 10 },
+  todayCell:      { borderWidth: 1.5, borderColor: '#08756F', borderRadius: 10 },
+  dayNum:         { fontSize: 11, color: '#12283E', fontFamily: 'ManropeSemiBold', textAlign: 'center', marginBottom: 2 },
+  selectedDayNum: { color: '#08756F', fontFamily: 'ManropeExtraBold' },
+  todayDayNum:    { color: '#08756F', fontFamily: 'ManropeExtraBold' },
   bookingBar:     { borderRadius: 3, paddingHorizontal: 3, paddingVertical: 2, marginBottom: 2 },
-  bookingBarTxt:  { fontSize: 8, color: '#fff', fontWeight: '700' },
+  bookingBarTxt:  { fontSize: 8, color: '#fff', fontFamily: 'ManropeBold' },
   legend:         { flexDirection: 'row', justifyContent: 'center', gap: 16, marginTop: 10 },
   legendItem:     { flexDirection: 'row', alignItems: 'center', gap: 5 },
   legendDot:      { width: 8, height: 8, borderRadius: 4 },
-  legendText:     { fontSize: 10, color: '#6E6E8D', fontWeight: '500' },
+  legendText:     { fontSize: 10, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
 });
 
 const yov = StyleSheet.create({
-  container: { backgroundColor: '#FFFFFF', marginHorizontal: 16, marginBottom: 16, borderRadius: 20, padding: 16, elevation: 2, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 10 },
+  container: { backgroundColor: '#FFFFFF', marginHorizontal: 16, marginBottom: 16, borderRadius: 20, padding: 16, elevation: 2, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 10 },
   header:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  navBtn:    { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(123,97,255,0.1)', alignItems: 'center', justifyContent: 'center' },
-  navTxt:    { fontSize: 16, color: '#7B61FF', fontWeight: '800' },
-  yearTitle: { fontSize: 15, fontWeight: '800', color: '#1A1A2E', letterSpacing: -0.2 },
+  navBtn:    { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(8,117,111,0.1)', alignItems: 'center', justifyContent: 'center' },
+  navTxt:    { fontSize: 16, color: '#08756F', fontFamily: 'ManropeExtraBold' },
+  yearTitle: { fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.2 },
   grid:      { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
-  card:      { width: '31%', backgroundColor: '#F7F5FF', borderRadius: 14, padding: 10, alignItems: 'center', minHeight: 88, justifyContent: 'center' },
-  cardActive:{ backgroundColor: 'rgba(123,97,255,0.08)', borderWidth: 1.5, borderColor: 'rgba(123,97,255,0.25)' },
-  mName:     { fontSize: 13, fontWeight: '700', color: '#9B98C0', marginBottom: 6 },
-  mNameActive:{ color: '#7B61FF' },
-  badge:     { backgroundColor: '#7B61FF', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6 },
-  badgeTxt:  { fontSize: 10, color: '#fff', fontWeight: '800' },
+  card:      { width: '31%', backgroundColor: '#F6F9FB', borderRadius: 14, padding: 10, alignItems: 'center', minHeight: 88, justifyContent: 'center' },
+  cardActive:{ backgroundColor: 'rgba(8,117,111,0.08)', borderWidth: 1.5, borderColor: 'rgba(8,117,111,0.25)' },
+  mName:     { fontSize: 13, fontFamily: 'ManropeBold', color: '#607487', marginBottom: 6 },
+  mNameActive:{ color: '#08756F' },
+  badge:     { backgroundColor: '#08756F', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6 },
+  badgeTxt:  { fontSize: 10, color: '#fff', fontFamily: 'ManropeExtraBold' },
   slotRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: 4, justifyContent: 'center', marginBottom: 5 },
   slotChip:  { borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2 },
-  slotTxt:   { fontSize: 9, fontWeight: '700' },
-  revenue:   { fontSize: 10, fontWeight: '700', color: '#27ae60' },
-  empty:     { fontSize: 10, color: '#C5C0E0', fontWeight: '500', marginTop: 4 },
+  slotTxt:   { fontSize: 9, fontFamily: 'ManropeBold' },
+  revenue:   { fontSize: 10, fontFamily: 'ManropeBold', color: '#27ae60' },
+  empty:     { fontSize: 10, color: '#C5C0E0', fontFamily: 'ManropeSemiBold', marginTop: 4 },
 });
 
 const card = StyleSheet.create({
-  container: { backgroundColor: '#FFFFFF', marginHorizontal: 16, marginBottom: 12, borderRadius: 18, padding: 18, elevation: 2, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 10 },
+  container: { backgroundColor: '#FFFFFF', marginHorizontal: 16, marginBottom: 12, borderRadius: 18, padding: 18, elevation: 2, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 10 },
   topRow:    { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
-  venue:     { fontSize: 16, fontWeight: '800', color: '#1A1A2E', letterSpacing: -0.2 },
-  eventName: { fontSize: 13, color: '#7B61FF', fontWeight: '600', marginTop: 2 },
-  client:    { fontSize: 12, color: '#9B98C0', marginTop: 2, fontWeight: '500' },
+  venue:     { fontSize: 16, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.2 },
+  eventName: { fontSize: 13, color: '#08756F', fontFamily: 'ManropeSemiBold', marginTop: 2 },
+  client:    { fontSize: 12, color: '#607487', marginTop: 2, fontFamily: 'ManropeSemiBold' },
   phoneRow:  { flexDirection: 'row', alignItems: 'center', marginTop: 5, gap: 6 },
-  phoneNum:  { fontSize: 12, color: '#6E6E8D', fontWeight: '600', flex: 1 },
-  actionBtn: { width: 28, height: 28, borderRadius: 8, backgroundColor: '#F7F5FF', alignItems: 'center', justifyContent: 'center' },
+  phoneNum:  { fontSize: 12, color: '#566B7D', fontFamily: 'ManropeSemiBold', flex: 1 },
+  actionBtn: { width: 28, height: 28, borderRadius: 8, backgroundColor: '#F6F9FB', alignItems: 'center', justifyContent: 'center' },
   actionIcon:{ fontSize: 13 },
   badge:     { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 22 },
-  badgeText: { fontSize: 11, fontWeight: '700' },
+  badgeText: { fontSize: 11, fontFamily: 'ManropeBold' },
   metaRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
-  meta:      { fontSize: 13, color: '#6E6E8D', fontWeight: '500' },
+  meta:      { fontSize: 13, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
   slotBadge: { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 22 },
-  slotText:  { fontSize: 12, fontWeight: '600' },
-  elecTag:   { fontSize: 11, color: '#D97706', marginBottom: 4, fontWeight: '600' },
-  acTag:     { fontSize: 11, color: '#2563EB', marginBottom: 4, fontWeight: '600' },
-  decorTag:   { fontSize: 11, color: '#7C3AED', marginBottom: 4, fontWeight: '600' },
-  benefitTag: { fontSize: 11, color: '#10B981', marginBottom: 8, fontWeight: '600' },
+  slotText:  { fontSize: 12, fontFamily: 'ManropeSemiBold' },
+  elecTag:   { fontSize: 11, color: '#D97706', marginBottom: 4, fontFamily: 'ManropeSemiBold' },
+  acTag:     { fontSize: 11, color: '#2563EB', marginBottom: 4, fontFamily: 'ManropeSemiBold' },
+  decorTag:   { fontSize: 11, color: '#7C3AED', marginBottom: 4, fontFamily: 'ManropeSemiBold' },
+  benefitTag: { fontSize: 11, color: '#10B981', marginBottom: 8, fontFamily: 'ManropeSemiBold' },
   finance:   { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10, marginTop: 6 },
   finItem:   { alignItems: 'center' },
-  finLabel:  { fontSize: 11, color: '#9B98C0', marginBottom: 3, fontWeight: '500' },
-  finValue:  { fontSize: 14, fontWeight: '700', color: '#1A1A2E' },
-  barBg:     { height: 5, backgroundColor: 'rgba(123,97,255,0.1)', borderRadius: 3, marginBottom: 4 },
+  finLabel:  { fontSize: 11, color: '#607487', marginBottom: 3, fontFamily: 'ManropeSemiBold' },
+  finValue:  { fontSize: 14, fontFamily: 'ManropeBold', color: '#12283E' },
+  barBg:     { height: 5, backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 3, marginBottom: 4 },
   barFill:   { height: 5, backgroundColor: '#10B981', borderRadius: 3 },
-  barLabel:  { fontSize: 11, color: '#9B98C0', textAlign: 'right' },
+  barLabel:  { fontFamily: 'Manrope', fontSize: 11, color: '#607487', textAlign: 'right' },
 });
 
 const modal = StyleSheet.create({
   backdrop:  { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
-  handle:    { width: 44, height: 4, backgroundColor: 'rgba(123,97,255,0.15)', borderRadius: 2, alignSelf: 'center', marginBottom: 22 },
+  handle:    { width: 44, height: 4, backgroundColor: 'rgba(8,117,111,0.15)', borderRadius: 2, alignSelf: 'center', marginBottom: 22 },
 });
 
 // Detail modal styles
 const det = StyleSheet.create({
   overlay:        { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
   backdrop:       { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
-  sheet:          { backgroundColor: '#EEF0FF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: SHEET_MAX_H },
-  handle:         { width: 44, height: 4, backgroundColor: 'rgba(123,97,255,0.15)', borderRadius: 2, alignSelf: 'center', marginBottom: 18 },
+  sheet:          { width: '100%', maxWidth: 720, alignSelf: 'center',  backgroundColor: '#F1F5F7', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: SHEET_MAX_H },
+  handle:         { width: 44, height: 4, backgroundColor: 'rgba(8,117,111,0.15)', borderRadius: 2, alignSelf: 'center', marginBottom: 18 },
 
   titleRow:       { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 6 },
-  title:          { fontSize: 21, fontWeight: '800', color: '#1A1A2E', letterSpacing: -0.3 },
-  sub:            { fontSize: 13, color: '#6E6E8D', marginBottom: 3, fontWeight: '500' },
+  title:          { fontSize: 21, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.3 },
+  sub:            { fontSize: 13, color: '#566B7D', marginBottom: 3, fontFamily: 'ManropeSemiBold' },
 
-  editBtn:        { backgroundColor: 'rgba(123,97,255,0.1)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 9, borderWidth: 1, borderColor: 'rgba(123,97,255,0.25)' },
-  editBtnTxt:     { fontSize: 13, color: '#7B61FF', fontWeight: '700' },
+  editBtn:        { backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 9, borderWidth: 1, borderColor: 'rgba(8,117,111,0.25)' },
+  editBtnTxt:     { fontSize: 13, color: '#08756F', fontFamily: 'ManropeBold' },
   printBtn:       { backgroundColor: '#10B9811A', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 9, borderWidth: 1, borderColor: '#10B98140' },
-  printBtnTxt:    { fontSize: 13, color: '#10B981', fontWeight: '700' },
+  printBtnTxt:    { fontSize: 13, color: '#10B981', fontFamily: 'ManropeBold' },
 
   editHeader:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   editCloseBtn:   { padding: 6 },
-  editCloseTxt:   { fontSize: 18, color: '#9B98C0' },
+  editCloseTxt:   { fontSize: 18, color: '#607487' },
 
   detRow:         { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 9 },
-  detLabel:       { fontSize: 13, color: '#9B98C0', flex: 1, fontWeight: '500' },
-  detVal:         { fontSize: 13, color: '#1A1A2E', fontWeight: '600', flex: 2, textAlign: 'right' },
+  detLabel:       { fontSize: 13, color: '#607487', flex: 1, fontFamily: 'ManropeSemiBold' },
+  detVal:         { fontSize: 13, color: '#12283E', fontFamily: 'ManropeSemiBold', flex: 2, textAlign: 'right' },
 
-  sectionCard:    { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 18, marginTop: 16, elevation: 1, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8 },
-  sectionTitle:   { fontSize: 15, fontWeight: '800', color: '#1A1A2E', marginBottom: 5, letterSpacing: -0.2 },
-  sectionHint:    { fontSize: 11, color: '#9B98C0', marginBottom: 14, fontWeight: '500' },
+  sectionCard:    { backgroundColor: '#FFFFFF', borderRadius: 18, padding: 18, marginTop: 16, elevation: 1, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8 },
+  sectionTitle:   { fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#12283E', marginBottom: 5, letterSpacing: -0.2 },
+  sectionHint:    { fontSize: 11, color: '#607487', marginBottom: 14, fontFamily: 'ManropeSemiBold' },
 
   statusBadge:    { paddingHorizontal: 13, paddingVertical: 6, borderRadius: 22 },
-  statusText:     { fontSize: 12, fontWeight: '700' },
+  statusText:     { fontSize: 12, fontFamily: 'ManropeBold' },
 
   actionRow:      { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   confirmBtn:     { flex: 1, backgroundColor: '#10B9811A', borderRadius: 12, paddingVertical: 11, alignItems: 'center', borderWidth: 1, borderColor: '#10B981' },
-  confirmTxt:     { color: '#10B981', fontWeight: '700', fontSize: 13 },
+  confirmTxt:     { color: '#10B981', fontFamily: 'ManropeBold', fontSize: 13 },
   cancelBtn:      { flex: 1, backgroundColor: '#EF44441A', borderRadius: 12, paddingVertical: 11, alignItems: 'center', borderWidth: 1, borderColor: '#EF4444' },
-  cancelTxt:      { color: '#EF4444', fontWeight: '700', fontSize: 13 },
+  cancelTxt:      { color: '#EF4444', fontFamily: 'ManropeBold', fontSize: 13 },
 
   finRow:         { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7 },
   finRowTotal:    { marginTop: 4 },
-  finLabel:       { fontSize: 13, color: 'rgba(255,255,255,0.65)' },
-  finVal:         { fontSize: 13, color: '#fff' },
-  divider:        { height: 1, backgroundColor: 'rgba(123,97,255,0.08)', marginVertical: 6 },
+  finLabel:       { fontFamily: 'Manrope', fontSize: 13, color: 'rgba(255,255,255,0.65)' },
+  finVal:         { fontFamily: 'Manrope', fontSize: 13, color: '#fff' },
+  divider:        { height: 1, backgroundColor: 'rgba(8,117,111,0.08)', marginVertical: 6 },
 
   readingRow:     { flexDirection: 'row', alignItems: 'flex-end', gap: 4, marginBottom: 8 },
   readingArrow:   { paddingBottom: 10, paddingHorizontal: 4 },
-  arrowTxt:       { fontSize: 18, color: '#9B98C0' },
-  inputLabel:     { fontSize: 11, color: '#9B98C0', fontWeight: '600', marginBottom: 5 },
-  input:          { backgroundColor: '#F7F5FF', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: '#1A1A2E', borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)' },
+  arrowTxt:       { fontSize: 18, color: '#607487' },
+  inputLabel:     { fontSize: 11, color: '#607487', fontFamily: 'ManropeSemiBold', marginBottom: 5 },
+  input:          { backgroundColor: '#F6F9FB', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontFamily: 'Manrope', fontSize: 14, color: '#12283E', borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)' },
 
   calcBox:        { backgroundColor: '#FFF8EC', borderRadius: 12, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#FCD34D' },
-  calcText:       { fontSize: 13, color: '#D97706', fontWeight: '600', textAlign: 'center' },
+  calcText:       { fontSize: 13, color: '#D97706', fontFamily: 'ManropeSemiBold', textAlign: 'center' },
 
-  calcHint:       { backgroundColor: '#F7F5FF', borderRadius: 12, padding: 13, marginTop: 4, marginBottom: 4 },
-  calcHintText:   { fontSize: 12, color: '#9B98C0', textAlign: 'center', fontStyle: 'italic' },
+  calcHint:       { backgroundColor: '#F6F9FB', borderRadius: 12, padding: 13, marginTop: 4, marginBottom: 4 },
+  calcHintText:   { fontFamily: 'Manrope', fontSize: 12, color: '#607487', textAlign: 'center', fontStyle: 'italic' },
 
   calcCard:       { backgroundColor: '#FFF8EC', borderRadius: 14, padding: 16, marginTop: 10, borderWidth: 1, borderColor: '#FCD34D' },
   calcRow:        { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
-  calcLabel:      { fontSize: 13, color: '#9B98C0', fontWeight: '500' },
-  calcValue:      { fontSize: 13, color: '#1A1A2E', fontWeight: '500' },
+  calcLabel:      { fontSize: 13, color: '#607487', fontFamily: 'ManropeSemiBold' },
+  calcValue:      { fontSize: 13, color: '#12283E', fontFamily: 'ManropeSemiBold' },
   calcDivider:    { height: 1, backgroundColor: '#FCD34D', marginVertical: 6 },
   calcTotalRow:   { borderTopWidth: 1, borderTopColor: '#F59E0B', marginTop: 2, paddingTop: 8 },
-  calcTotalLabel: { fontSize: 14, fontWeight: '800', color: '#1A1A2E' },
-  calcTotalValue: { fontSize: 16, fontWeight: '800', color: '#10B981' },
+  calcTotalLabel: { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#12283E' },
+  calcTotalValue: { fontSize: 16, fontFamily: 'ManropeExtraBold', color: '#10B981' },
 
   savedBadge:     { backgroundColor: '#10B9811A', borderRadius: 10, padding: 12, marginTop: 12, borderWidth: 1, borderColor: '#10B98140' },
-  savedBadgeText: { fontSize: 12, color: '#10B981', fontWeight: '600', textAlign: 'center' },
+  savedBadgeText: { fontSize: 12, color: '#10B981', fontFamily: 'ManropeSemiBold', textAlign: 'center' },
 
   decorHeader:    { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
   decorPageBtn:   { backgroundColor: '#7C3AED1A', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 7, borderWidth: 1, borderColor: '#7C3AED50' },
-  decorPageTxt:   { fontSize: 12, color: '#7C3AED', fontWeight: '700' },
+  decorPageTxt:   { fontSize: 12, color: '#7C3AED', fontFamily: 'ManropeBold' },
   decorCalcCard:  { backgroundColor: '#F5F3FF', borderRadius: 14, padding: 16, marginTop: 10, borderWidth: 1, borderColor: '#DDD6FE' },
 
-  finSummaryCard:  { backgroundColor: '#1A1A2E', borderRadius: 18, padding: 22, marginTop: 16 },
-  finSummaryTitle: { fontSize: 16, fontWeight: '800', color: '#fff', marginBottom: 16, letterSpacing: -0.2 },
+  finSummaryCard:  { backgroundColor: '#12283E', borderRadius: 18, padding: 22, marginTop: 16 },
+  finSummaryTitle: { fontSize: 16, fontFamily: 'ManropeExtraBold', color: '#fff', marginBottom: 16, letterSpacing: -0.2 },
   finDivider:      { height: 1, backgroundColor: 'rgba(255,255,255,0.12)', marginVertical: 10 },
-  finTotalLabel:   { fontSize: 14, fontWeight: '800', color: '#fff' },
-  finTotalVal:     { fontSize: 16, fontWeight: '800', color: '#fff' },
-  finSectionLabel: { fontSize: 10, color: 'rgba(255,255,255,0.45)', fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 5 },
+  finTotalLabel:   { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#fff' },
+  finTotalVal:     { fontSize: 16, fontFamily: 'ManropeExtraBold', color: '#fff' },
+  finSectionLabel: { fontSize: 10, color: 'rgba(255,255,255,0.45)', fontFamily: 'ManropeBold', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 5 },
 
-  saveBtn:        { backgroundColor: '#7B61FF', borderRadius: 12, paddingVertical: 12, alignItems: 'center', flex: 1 },
-  saveTxt:        { color: '#fff', fontWeight: '700', fontSize: 13 },
-  ghostBtn:       { borderRadius: 12, paddingVertical: 12, alignItems: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: 'rgba(123,97,255,0.2)' },
-  ghostTxt:       { color: '#9B98C0', fontWeight: '600', fontSize: 13 },
+  saveBtn:        { backgroundColor: '#08756F', borderRadius: 12, paddingVertical: 12, alignItems: 'center', flex: 1 },
+  saveTxt:        { color: '#fff', fontFamily: 'ManropeBold', fontSize: 13 },
+  ghostBtn:       { borderRadius: 12, paddingVertical: 12, alignItems: 'center', paddingHorizontal: 16, borderWidth: 1, borderColor: 'rgba(8,117,111,0.2)' },
+  ghostTxt:       { color: '#607487', fontFamily: 'ManropeSemiBold', fontSize: 13 },
 
   expList:        { marginBottom: 14 },
-  expItem:        { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: 'rgba(123,97,255,0.08)' },
-  expTitle:       { flex: 1, fontSize: 13, color: '#1A1A2E', fontWeight: '500' },
-  expAmount:      { fontSize: 13, fontWeight: '700', color: '#EF4444', marginRight: 10 },
+  expItem:        { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: 'rgba(8,117,111,0.08)' },
+  expTitle:       { flex: 1, fontSize: 13, color: '#12283E', fontFamily: 'ManropeSemiBold' },
+  expAmount:      { fontSize: 13, fontFamily: 'ManropeBold', color: '#EF4444', marginRight: 10 },
   expDel:         { padding: 4 },
-  expDelTxt:      { fontSize: 12, color: 'rgba(123,97,255,0.3)' },
+  expDelTxt:      { fontFamily: 'Manrope', fontSize: 12, color: 'rgba(8,117,111,0.3)' },
   expTotal:       { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 10, marginTop: 4 },
-  expTotalLabel:  { fontSize: 13, fontWeight: '700', color: '#1A1A2E' },
-  expTotalVal:    { fontSize: 13, fontWeight: '700', color: '#EF4444' },
+  expTotalLabel:  { fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E' },
+  expTotalVal:    { fontSize: 13, fontFamily: 'ManropeBold', color: '#EF4444' },
   expInputRow:    { flexDirection: 'row', gap: 8, marginBottom: 10 },
-  emptyHint:      { fontSize: 12, color: '#9B98C0', marginBottom: 14, fontStyle: 'italic' },
+  emptyHint:      { fontFamily: 'Manrope', fontSize: 12, color: '#607487', marginBottom: 14, fontStyle: 'italic' },
 
-  closeBtn:       { backgroundColor: '#1A1A2E', borderRadius: 16, paddingVertical: 15, alignItems: 'center', marginTop: 18 },
-  closeTxt:       { color: '#fff', fontWeight: '700', fontSize: 16 },
+  closeBtn:       { backgroundColor: '#12283E', borderRadius: 16, paddingVertical: 15, alignItems: 'center', marginTop: 18 },
+  closeTxt:       { color: '#fff', fontFamily: 'ManropeBold', fontSize: 16 },
 
   // Transaction Summary — charges/payments blocks
-  finBlockLabel:  { fontSize: 10, fontWeight: '700', color: '#9B98C0', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 7 },
-  finBlock:       { backgroundColor: '#F7F5FF', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' },
+  finBlockLabel:  { fontSize: 10, fontFamily: 'ManropeBold', color: '#607487', textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 7 },
+  finBlock:       { backgroundColor: '#F6F9FB', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' },
   finBRow:        { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingVertical: 6 },
-  finBLabel:      { fontSize: 12, color: '#6E6E8D', flex: 1, paddingRight: 8, fontWeight: '500' },
-  finBVal:        { fontSize: 13, fontWeight: '600', color: '#1A1A2E' },
-  finBTotalRow:   { borderTopWidth: 1, borderTopColor: 'rgba(123,97,255,0.15)', marginTop: 4, paddingTop: 10 },
-  finBTotalLabel: { fontSize: 13, fontWeight: '800', color: '#1A1A2E' },
-  finBTotalVal:   { fontSize: 15, fontWeight: '800', color: '#1A1A2E' },
+  finBLabel:      { fontSize: 12, color: '#566B7D', flex: 1, paddingRight: 8, fontFamily: 'ManropeSemiBold' },
+  finBVal:        { fontSize: 13, fontFamily: 'ManropeSemiBold', color: '#12283E' },
+  finBTotalRow:   { borderTopWidth: 1, borderTopColor: 'rgba(8,117,111,0.15)', marginTop: 4, paddingTop: 10 },
+  finBTotalLabel: { fontSize: 13, fontFamily: 'ManropeExtraBold', color: '#12283E' },
+  finBTotalVal:   { fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#12283E' },
 
   // Balance status banners
   balanceDueBox:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#FFF1F2', borderRadius: 16, padding: 16, marginTop: 16, borderWidth: 1, borderColor: '#FECDD3' },
-  balanceDueLabel: { fontSize: 14, fontWeight: '800', color: '#BE123C' },
-  balanceDueHint:  { fontSize: 11, color: '#FB7185', marginTop: 2, fontWeight: '500' },
-  balanceDueAmt:   { fontSize: 22, fontWeight: '900', color: '#BE123C' },
+  balanceDueLabel: { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#BE123C' },
+  balanceDueHint:  { fontSize: 11, color: '#FB7185', marginTop: 2, fontFamily: 'ManropeSemiBold' },
+  balanceDueAmt:   { fontSize: 22, fontFamily: 'ManropeExtraBold', color: '#BE123C' },
   fullyPaidBox:    { backgroundColor: '#F0FDF4', borderRadius: 16, padding: 16, marginTop: 16, alignItems: 'center', borderWidth: 1, borderColor: '#BBF7D0' },
-  fullyPaidTxt:    { fontSize: 14, fontWeight: '800', color: '#16A34A' },
+  fullyPaidTxt:    { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#16A34A' },
 
   // Balance payment input box
-  balPayBox:   { backgroundColor: '#F7F5FF', borderRadius: 14, padding: 16, marginTop: 14, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' },
-  balPayTitle: { fontSize: 13, fontWeight: '700', color: '#1A1A2E', marginBottom: 12 },
+  balPayBox:   { backgroundColor: '#F6F9FB', borderRadius: 14, padding: 16, marginTop: 14, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' },
+  balPayTitle: { fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E', marginBottom: 12 },
   settleBtn:   { backgroundColor: '#F59E0B', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16, alignItems: 'center' },
-  settleTxt:   { color: '#fff', fontWeight: '700', fontSize: 13 },
+  settleTxt:   { color: '#fff', fontFamily: 'ManropeBold', fontSize: 13 },
 
   paidBanner:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#ECFDF5', borderRadius: 12, padding: 16, borderWidth: 1, borderColor: '#A7F3D0' },
-  paidBannerTxt:  { fontSize: 13, fontWeight: '700', color: '#059669', flex: 1, flexShrink: 1 },
-  paidReopenTxt:  { fontSize: 12, color: '#9B98C0', fontWeight: '600', paddingLeft: 12 },
+  paidBannerTxt:  { fontSize: 13, fontFamily: 'ManropeBold', color: '#059669', flex: 1, flexShrink: 1 },
+  paidReopenTxt:  { fontSize: 12, color: '#607487', fontFamily: 'ManropeSemiBold', paddingLeft: 12 },
 
   paidTopBanner:    { backgroundColor: '#059669', borderRadius: 14, padding: 16, marginBottom: 16, alignItems: 'center' },
-  paidTopBannerTxt: { color: '#fff', fontWeight: '800', fontSize: 15, letterSpacing: 0.3 },
-  paidTopSub:       { color: 'rgba(255,255,255,0.72)', fontSize: 11, marginTop: 3 },
+  paidTopBannerTxt: { color: '#fff', fontFamily: 'ManropeExtraBold', fontSize: 15, letterSpacing: 0.3 },
+  paidTopSub:       { color: 'rgba(255,255,255,0.72)', fontFamily: 'Manrope', fontSize: 11, marginTop: 3 },
 
   editPayBtn:  { backgroundColor: '#0596691A', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 9, borderWidth: 1, borderColor: '#05966940' },
-  editPayTxt:  { fontSize: 12, color: '#059669', fontWeight: '700' },
+  editPayTxt:  { fontSize: 12, color: '#059669', fontFamily: 'ManropeBold' },
 
   payLockedNote: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ECFDF5', borderRadius: 10, padding: 12, marginTop: 12, borderWidth: 1, borderColor: '#A7F3D0' },
-  payLockedTxt:  { fontSize: 12, color: '#059669', fontWeight: '600', flex: 1 },
+  payLockedTxt:  { fontSize: 12, color: '#059669', fontFamily: 'ManropeSemiBold', flex: 1 },
 });
 
 const pay_s = StyleSheet.create({
   modeRow:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  modeChip:      { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, backgroundColor: '#F7F5FF', borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)' },
-  modeChipActive:{ backgroundColor: '#7B61FF', borderColor: '#7B61FF' },
-  modeTxt:       { fontSize: 12, color: '#6E6E8D', fontWeight: '600' },
+  modeChip:      { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 22, backgroundColor: '#F6F9FB', borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)' },
+  modeChipActive:{ backgroundColor: '#08756F', borderColor: '#08756F' },
+  modeTxt:       { fontSize: 12, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
   modeTxtActive: { color: '#fff' },
   dtRow:         { flexDirection: 'row', gap: 8, marginTop: 10 },
 
-  payItem:       { backgroundColor: '#F7F5FF', borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' },
+  payItem:       { backgroundColor: '#F6F9FB', borderRadius: 14, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' },
   payTopRow:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 },
   payMode:       { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  payModeText:   { fontSize: 13, fontWeight: '700', color: '#1A1A2E' },
-  payAmount:     { fontSize: 15, fontWeight: '800', color: '#10B981' },
-  payMeta:       { fontSize: 11, color: '#9B98C0', fontWeight: '500' },
+  payModeText:   { fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E' },
+  payAmount:     { fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#10B981' },
+  payMeta:       { fontSize: 11, color: '#607487', fontFamily: 'ManropeSemiBold' },
   payItemEditing:{ borderColor: '#F59E0B', borderWidth: 2, backgroundColor: '#FFFBEB' },
   payEdit:       { padding: 4 },
-  payEditTxt:    { fontSize: 13 },
+  payEditTxt:    { fontFamily: 'Manrope', fontSize: 13 },
   payDel:        { padding: 4 },
-  payDelTxt:     { fontSize: 12, color: 'rgba(123,97,255,0.3)' },
+  payDelTxt:     { fontFamily: 'Manrope', fontSize: 12, color: 'rgba(8,117,111,0.3)' },
   editBanner:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#FFFBEB', borderRadius: 10, padding: 12, marginBottom: 14, borderWidth: 1, borderColor: '#FCD34D' },
-  editBannerTxt: { fontSize: 12, color: '#D97706', fontWeight: '600', flex: 1 },
-  editBannerCancel: { fontSize: 12, color: '#EF4444', fontWeight: '700', paddingLeft: 10 },
+  editBannerTxt: { fontSize: 12, color: '#D97706', fontFamily: 'ManropeSemiBold', flex: 1 },
+  editBannerCancel: { fontSize: 12, color: '#EF4444', fontFamily: 'ManropeBold', paddingLeft: 10 },
 
-  totalRow:      { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, marginTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(123,97,255,0.15)' },
-  totalLabel:    { fontSize: 13, fontWeight: '700', color: '#1A1A2E' },
-  totalVal:      { fontSize: 14, fontWeight: '800', color: '#10B981' },
+  totalRow:      { flexDirection: 'row', justifyContent: 'space-between', paddingTop: 12, marginTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(8,117,111,0.15)' },
+  totalLabel:    { fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E' },
+  totalVal:      { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#10B981' },
 });
 
 const form_s = StyleSheet.create({
-  sheet:           { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, maxHeight: SHEET_MAX_H },
-  title:           { fontSize: 21, fontWeight: '800', color: '#1A1A2E', marginBottom: 22, letterSpacing: -0.3 },
-  label:           { fontSize: 11, fontWeight: '700', color: '#9B98C0', marginTop: 16, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.8 },
-  input:           { backgroundColor: '#F7F5FF', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 13, fontSize: 14, color: '#1A1A2E', borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)' },
+  sheet:           { width: '100%', maxWidth: 720, alignSelf: 'center',  backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, maxHeight: SHEET_MAX_H },
+  title:           { fontSize: 21, fontFamily: 'ManropeExtraBold', color: '#12283E', marginBottom: 22, letterSpacing: -0.3 },
+  label:           { fontSize: 11, fontFamily: 'ManropeBold', color: '#607487', marginTop: 16, marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.8 },
+  input:           { backgroundColor: '#F6F9FB', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 13, fontFamily: 'Manrope', fontSize: 14, color: '#12283E', borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)' },
   toggle:          { flexDirection: 'row', gap: 10 },
-  toggleBtn:       { flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#F7F5FF', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)' },
-  toggleBtnActive: { backgroundColor: '#7B61FF', borderColor: '#7B61FF' },
-  toggleTxt:       { fontSize: 13, color: '#6E6E8D', fontWeight: '600' },
+  toggleBtn:       { flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#F6F9FB', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)' },
+  toggleBtnActive: { backgroundColor: '#08756F', borderColor: '#08756F' },
+  toggleTxt:       { fontSize: 13, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
   toggleTxtActive: { color: '#fff' },
   actions:         { flexDirection: 'row', gap: 12, marginTop: 26 },
-  cancelBtn:       { flex: 1, paddingVertical: 15, borderRadius: 14, backgroundColor: '#F7F5FF', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)' },
-  cancelTxt:       { fontSize: 15, color: '#6E6E8D', fontWeight: '600' },
-  saveBtn:         { flex: 2, paddingVertical: 15, borderRadius: 14, backgroundColor: '#7B61FF', alignItems: 'center' },
-  saveTxt:         { fontSize: 15, color: '#fff', fontWeight: '700' },
+  cancelBtn:       { flex: 1, paddingVertical: 15, borderRadius: 14, backgroundColor: '#F6F9FB', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)' },
+  cancelTxt:       { fontSize: 15, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
+  saveBtn:         { flex: 2, paddingVertical: 15, borderRadius: 11, backgroundColor: '#08756F', alignItems: 'center' },
+  saveTxt:         { fontSize: 15, color: '#fff', fontFamily: 'ManropeBold' },
 });

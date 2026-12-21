@@ -136,15 +136,16 @@ router.get('/feed', async (req, res, next) => {
         const employees = await Employee.find();
         for (const emp of employees) {
           for (const ce of emp.cashEntries) {
-            if (!inDateRange(ce.date)) continue;
+            if (ce.type === 'deduction' || !inDateRange(ce.date)) continue;
             results.push({
               id:            `emp-cash-${emp._id}-${ce._id}`,
               source:        'Employees',
               type:          'expense',
               amount:        ce.amount,
-              category:      ce.type === 'salary' ? 'Salaries' : ce.type === 'advance' ? 'Salary Advance' : 'Salary Deduction',
+              category:      ce.type === 'salary' ? 'Salaries' : 'Salary Advance',
               reference:     emp.name,
-              venue:         '',
+              venue:         ce.venue || 'Unassigned',
+              time:          ce.time || '',
               date:          ce.date,
               eventDate:     ce.date,
               paymentMethod: 'Cash',
@@ -211,7 +212,7 @@ router.get('/feed', async (req, res, next) => {
       }
     }
 
-    results.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    results.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || ''));
     res.json(results);
   } catch (err) { next(err); }
 });

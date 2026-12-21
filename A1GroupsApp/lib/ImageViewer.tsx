@@ -1,8 +1,8 @@
+import Modal from './TabModal';
 import {
   Alert,
   Dimensions,
   Image,
-  Modal,
   ScrollView,
   StyleSheet,
   Text,

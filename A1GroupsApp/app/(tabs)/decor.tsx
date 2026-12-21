@@ -1,9 +1,11 @@
+import Modal from '../../lib/TabModal';
+import DecorPrintButton from '../../lib/DecorPrintButton';
+import { decorEventSheet, paymentSummary, printDocument } from '../../lib/pdf';
 import {
   Alert,
-  Dimensions,
+  Dimensions, useWindowDimensions,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -159,19 +161,19 @@ if (Platform.OS !== 'web') {
 function DatePickerField({ value, onChange, style }: { value: string; onChange: (d: string) => void; style?: any }) {
   const [show, setShow] = useState(false);
   const dateObj = isValidDate(value) ? new Date(value + 'T12:00:00') : new Date();
-  const base = { backgroundColor: '#F7F5FF', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', overflow: 'hidden' as const };
+  const base = { backgroundColor: '#F6F9FB', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', overflow: 'hidden' as const };
   if (Platform.OS === 'web') {
     return (
       <View style={[base, style]}>
         <input type="date" value={value} onChange={(e: any) => onChange(e.target.value)}
-          style={{ border: 'none', background: 'transparent', fontSize: 14, color: value ? '#1A1A2E' : '#9B98C0', width: '100%', padding: '10px 12px', fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' } as any} />
+          style={{ border: 'none', background: 'transparent', fontSize: 14, color: value ? '#12283E' : '#AEC3D3', width: '100%', padding: '10px 12px', fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' } as any} />
       </View>
     );
   }
   return (
     <>
       <TouchableOpacity style={[base, { paddingHorizontal: 12, paddingVertical: 12 }, style]} onPress={() => setShow(true)} activeOpacity={0.7}>
-        <Text style={{ fontSize: 14, color: value ? '#1A1A2E' : '#9B98C0' }}>{value || 'Select date'}</Text>
+        <Text style={{ fontSize: 14, color: value ? '#12283E' : '#AEC3D3' }}>{value || 'Select date'}</Text>
       </TouchableOpacity>
       {show && RNDateTimePicker && (
         <RNDateTimePicker value={dateObj} mode="date" display="default"
@@ -214,7 +216,7 @@ function SelectField({ value, options, onChange, placeholder, style, allowCustom
   return (
     <>
       <TouchableOpacity style={[sel.trigger, style]} onPress={() => setOpen(true)} activeOpacity={0.8}>
-        <Text style={[sel.triggerTxt, !value && { color: '#9B98C0' }]} numberOfLines={1}>{value || (placeholder ?? 'Select...')}</Text>
+        <Text style={[sel.triggerTxt, !value && { color: '#607487' }]} numberOfLines={1}>{value || (placeholder ?? 'Select...')}</Text>
         <Text style={sel.arrow}>&#9660;</Text>
       </TouchableOpacity>
       <Modal transparent statusBarTranslucent animationType="fade" visible={open} onRequestClose={() => { setOpen(false); setSearch(''); }}>
@@ -229,19 +231,19 @@ function SelectField({ value, options, onChange, placeholder, style, allowCustom
               so taps outside the sheet fall through to the backdrop above */}
           <View style={sel.centerer} pointerEvents="box-none">
             <View style={sel.sheet}>
-              <TextInput ref={inputRef} style={sel.search} placeholder="Search or type new item..." value={search} onChangeText={setSearch} placeholderTextColor="#9B98C0" />
+              <TextInput ref={inputRef} style={sel.search} placeholder="Search or type new item..." value={search} onChangeText={setSearch} placeholderTextColor="#AEC3D3" />
               <ScrollView style={{ maxHeight: Math.min(320, SH * 0.45) }} keyboardShouldPersistTaps="handled">
                 {canAdd && (
-                  <TouchableOpacity style={[sel.option, { backgroundColor: 'rgba(123,97,255,0.08)', borderRadius: 10, marginBottom: 4 }]}
+                  <TouchableOpacity style={[sel.option, { backgroundColor: 'rgba(8,117,111,0.08)', borderRadius: 10, marginBottom: 4 }]}
                     onPress={() => pick(trimmed, true)}>
-                    <Text style={[sel.optionTxt, { color: '#7B61FF', fontWeight: '700' }]}>+ Add "{trimmed}"</Text>
+                    <Text style={[sel.optionTxt, { color: '#08756F', fontFamily: 'ManropeBold' }]}>+ Add "{trimmed}"</Text>
                   </TouchableOpacity>
                 )}
                 {filtered.map(o => (
                   <TouchableOpacity key={o} style={[sel.option, value === o && sel.optionActive]}
                     onPress={() => pick(o)}>
                     <Text style={[sel.optionTxt, value === o && sel.optionActiveTxt]}>{o}</Text>
-                    {value === o && <Text style={{ color: '#7B61FF', fontWeight: '700' }}>&#10003;</Text>}
+                    {value === o && <Text style={{ color: '#08756F', fontFamily: 'ManropeBold' }}>&#10003;</Text>}
                   </TouchableOpacity>
                 ))}
                 {filtered.length === 0 && !canAdd && <Text style={sel.noResult}>No results</Text>}
@@ -257,7 +259,8 @@ function SelectField({ value, options, onChange, placeholder, style, allowCustom
 // ── PDF Builder ────────────────────────────────────────────────────────────────
 function buildDecorHTML(e: DecorEntry): string {
   const total = decorTotal(e);
-  const bal   = calcBalance(e);
+  const payable = effectiveTotal(e);
+  const summary = paymentSummary(payable, e.advanceAmount + e.settledAmount, fmtMoney);
   const TD  = 'padding:8px 12px;font-size:12px;color:#333;border-bottom:1px solid #ebebeb;';
   const TDR = TD + 'text-align:right;';
   const TH  = 'padding:7px 12px;font-size:11px;font-weight:700;color:#555;background:#f5f5f5;text-align:left;';
@@ -276,7 +279,7 @@ function buildDecorHTML(e: DecorEntry): string {
 </head><body>
 <table style="margin-bottom:16px;"><tr>
   <td><p style="margin:0;font-size:22px;font-weight:700;color:#111;">A1 Groups</p><p style="margin:4px 0 0;font-size:11px;color:#888;">Decor Management</p></td>
-  <td style="text-align:right;"><p style="margin:0;font-size:18px;font-weight:700;">DECOR ESTIMATE</p><p style="margin:4px 0 0;font-size:11px;color:#888;">Date: ${fmtDate(e.createdDate)}</p></td>
+  <td style="text-align:right;"><p style="margin:0;font-size:18px;font-weight:700;">${summary.paid ? 'DECOR RECEIPT' : 'DECOR ESTIMATE'}</p><p style="margin:4px 0 0;font-size:11px;color:#888;">Date: ${fmtDate(e.createdDate)}</p></td>
 </tr></table>
 <hr style="border:none;border-top:2px solid #222;margin:0 0 14px;"/>
 <table style="margin-bottom:14px;"><tr>
@@ -305,11 +308,11 @@ function buildDecorHTML(e: DecorEntry): string {
       <td style="padding:9px 12px;font-size:13px;font-weight:700;text-align:right;background:#f5f5f5;border-top:2px solid #ddd;">${fmtMoney(total)}</td></tr>
 </table>
 <p style="font-size:10px;font-weight:700;text-transform:uppercase;color:#555;margin:14px 0 6px;">Payment</p>
-<table style="border:1px solid #ddd;">
+<table style="border:1px solid #ddd;break-inside:avoid;">
+  <tr><td style="${TD}">Total Payable</td><td style="${TDR}">${fmtMoney(payable)}</td></tr>
   <tr><td style="${TD}color:#888;">Advance Paid</td><td style="${TDR}">${fmtMoney(e.advanceAmount)}</td></tr>
   <tr><td style="${TD}color:#888;">Amount Settled</td><td style="${TDR}">${fmtMoney(e.settledAmount)}</td></tr>
-  <tr style="background:${bal > 0 ? '#fff2f2' : '#f2fff5'};"><td style="padding:10px 12px;font-size:14px;font-weight:700;color:${bal > 0 ? '#c0392b' : '#1e8449'};">${bal > 0 ? 'Balance Due' : 'Fully Paid'}</td>
-  <td style="padding:10px 12px;font-size:14px;font-weight:700;text-align:right;color:${bal > 0 ? '#c0392b' : '#1e8449'};">${fmtMoney(bal)}</td></tr>
+  ${summary.rows}
 </table>
 ${reqRows ? `<p style="font-size:10px;font-weight:700;text-transform:uppercase;color:#555;margin:14px 0 6px;">Items Required</p>
 <table style="border:1px solid #ddd;"><tr><th style="${TH}">Item</th><th style="${THR}">Qty</th><th style="${TH}">Description</th></tr>${reqRows}</table>` : ''}
@@ -321,11 +324,11 @@ ${e.comments ? `<p style="margin:14px 0 4px;font-size:10px;font-weight:700;text-
 </body></html>`;
 }
 
-async function printDecorEntry(e: DecorEntry) {
-  const html = buildDecorHTML(e);
+async function printDecorEntry(e: DecorEntry, withPrices: boolean) {
+  const html = withPrices ? buildDecorHTML(e) : decorEventSheet(e);
   try {
     if (Platform.OS === 'web') {
-      await Print.printAsync({ html });
+      await printDocument(html);
     } else {
       const { uri } = await Print.printToFileAsync({ html, base64: false });
       const canShare = await Sharing.isAvailableAsync();
@@ -338,7 +341,7 @@ async function printDecorEntry(e: DecorEntry) {
 // ── Decor Card ─────────────────────────────────────────────────────────────────
 function DecorCard({ entry, onView, onEdit, onPrint, onDelete }: {
   entry: DecorEntry;
-  onView: () => void; onEdit: () => void; onPrint: () => void; onDelete: () => void;
+  onView: () => void; onEdit: () => void; onPrint: (withPrices: boolean) => void; onDelete: () => void;
 }) {
   const internalCost = decorTotal(entry);
   const total        = effectiveTotal(entry);
@@ -385,8 +388,8 @@ function DecorCard({ entry, onView, onEdit, onPrint, onDelete }: {
       <View style={dc.finRow}>
         <View style={dc.finItem}>
           <Text style={dc.finLabel}>{entry.quotedAmount > 0 ? 'Quoted' : 'Our Cost'}</Text>
-          <Text style={[dc.finVal, entry.quotedAmount > 0 && { color: '#7B61FF' }]}>{fmtMoney(total)}</Text>
-          {entry.quotedAmount > 0 && <Text style={{ fontSize: 10, color: '#9B98C0', marginTop: 1 }}>Cost: {fmtMoney(internalCost)}</Text>}
+          <Text style={[dc.finVal, entry.quotedAmount > 0 && { color: '#08756F' }]}>{fmtMoney(total)}</Text>
+          {entry.quotedAmount > 0 && <Text style={{ fontSize: 10, color: '#607487', marginTop: 1 }}>Cost: {fmtMoney(internalCost)}</Text>}
         </View>
         <View style={dc.finItem}>
           <Text style={dc.finLabel}>Paid</Text>
@@ -403,15 +406,15 @@ function DecorCard({ entry, onView, onEdit, onPrint, onDelete }: {
       </View>
 
       <View style={dc.actionRow}>
-        <TouchableOpacity style={[dc.btn, { backgroundColor: 'rgba(123,97,255,0.13)' }]} onPress={onView}>
-          <Text style={[dc.btnTxt, { color: '#7B61FF' }]}>View</Text>
+        <TouchableOpacity style={[dc.btn, { backgroundColor: 'rgba(8,117,111,0.13)' }]} onPress={onView}>
+          <Text style={[dc.btnTxt, { color: '#08756F' }]}>View</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[dc.btn, { backgroundColor: '#2980b922' }]} onPress={onEdit}>
           <Text style={[dc.btnTxt, { color: '#2980b9' }]}>Edit</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[dc.btn, { backgroundColor: '#8e44ad22' }]} onPress={onPrint}>
+        <DecorPrintButton style={[dc.btn, { backgroundColor: '#8e44ad22' }]} onPrint={onPrint}>
           <Text style={[dc.btnTxt, { color: '#8e44ad' }]}>Print</Text>
-        </TouchableOpacity>
+        </DecorPrintButton>
         <TouchableOpacity style={[dc.btn, { backgroundColor: '#e74c3c22' }]} onPress={onDelete}>
           <Text style={[dc.btnTxt, { color: '#e74c3c' }]}>Delete</Text>
         </TouchableOpacity>
@@ -533,19 +536,19 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
 
   return (
     <Modal transparent={false} statusBarTranslucent animationType="slide" onRequestClose={isNew ? onClose : onClose}>
-      <View style={{ flex: 1, backgroundColor: '#EEF0FF' }}>
+      <View style={{ flex: 1, backgroundColor: '#F1F5F7' }}>
 
         {/* Navbar */}
         <View style={[dmod.navbar, { paddingTop: insets.top + 10 }]}>
           <TouchableOpacity onPress={isEditing ? handleCancel : onClose} style={dmod.navBack}>
-            <Text style={dmod.navBackTxt}>{isEditing ? 'Cancel' : '&#8592; Back'}</Text>
+            <Text style={dmod.navBackTxt}>{isEditing ? 'Cancel' : '← Back'}</Text>
           </TouchableOpacity>
           <Text style={dmod.navTitle} numberOfLines={1}>{isNew ? 'New Decor' : entry.eventName}</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             {!isEditing && (
-              <TouchableOpacity style={dmod.navIconBtn} onPress={() => printDecorEntry(entry)}>
+              <DecorPrintButton style={dmod.navIconBtn} onPrint={withPrices => printDecorEntry(entry, withPrices)}>
                 <Text style={dmod.navIconTxt}>Print</Text>
-              </TouchableOpacity>
+              </DecorPrintButton>
             )}
             {isEditing ? (
               <TouchableOpacity style={dmod.navSave} onPress={handleSave} disabled={saving || uploading}>
@@ -622,7 +625,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                         <Image source={{ uri }} style={dmod.imgThumb} resizeMode="contain" />
                       </TouchableOpacity>
                       <TouchableOpacity style={dmod.imgRemove} onPress={() => removeImage(i)}>
-                        <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>✕</Text>
+                        <Text style={{ color: '#fff', fontSize: 10, fontFamily: 'ManropeBold' }}>✕</Text>
                       </TouchableOpacity>
                     </View>
                   ))}
@@ -658,7 +661,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                   <TextInput style={dmod.input} placeholder="e.g. A1 Function Hall" value={entry.location} onChangeText={v => upd({ location: v })} />
 
                   {/* ── Link to Booking (optional) ── */}
-                  <Text style={dmod.label}>Link to Venue Booking <Text style={{ color: '#9B98C0', fontWeight: '400' }}>(Optional)</Text></Text>
+                  <Text style={dmod.label}>Link to Venue Booking <Text style={{ color: '#607487', fontFamily: 'Manrope' }}>(Optional)</Text></Text>
                   {linkedBooking ? (
                     <View style={dmod.linkedBookingCard}>
                       <View style={{ flex: 1 }}>
@@ -695,13 +698,13 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                     </View>
                   ))}
                   {linkedBooking && (
-                    <View style={[dmod.infoRow, { backgroundColor: 'rgba(123,97,255,0.06)', borderRadius: 8, marginTop: 4, paddingHorizontal: 8 }]}>
+                    <View style={[dmod.infoRow, { backgroundColor: 'rgba(8,117,111,0.06)', borderRadius: 8, marginTop: 4, paddingHorizontal: 8 }]}>
                       <Text style={dmod.infoKey}>Linked Booking</Text>
                       <View style={{ flex: 2, alignItems: 'flex-end' }}>
-                        <Text style={[dmod.infoVal, { color: '#7B61FF', fontWeight: '700' }]} numberOfLines={1}>
+                        <Text style={[dmod.infoVal, { color: '#08756F', fontFamily: 'ManropeBold' }]} numberOfLines={1}>
                           {linkedBooking.venue}
                         </Text>
-                        <Text style={[dmod.infoVal, { fontSize: 11, color: '#9B98C0' }]} numberOfLines={1}>
+                        <Text style={[dmod.infoVal, { fontSize: 11, color: '#607487' }]} numberOfLines={1}>
                           {linkedBooking.date}  ·  {linkedBooking.client}
                         </Text>
                       </View>
@@ -714,7 +717,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
             {/* ── Decor Items ── */}
             <View style={dmod.section}>
               <View style={dmod.sectionHeader}>
-                <Text style={dmod.sectionTitle}>Decor Items</Text>
+                <Text style={dmod.sectionTitle}>Expenses</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {entry.decorItems.length > 0 && (
                     <TouchableOpacity style={dmod.copyBtn} onPress={copyDecorItems}>
@@ -757,11 +760,11 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                           <TextInput style={[dmod.cellInput, { flex: 2, textAlign: 'right' }]}
                             keyboardType="number-pad" value={item.costPerUnit > 0 ? item.costPerUnit.toString() : ''}
                             onChangeText={v => updateDecorItem(item.id, { costPerUnit: Number(v) || 0 })} />
-                          <Text style={[dmod.tdCell, { flex: 2, textAlign: 'right', fontWeight: '700', color: '#1A1A2E' }]}>
+                          <Text style={[dmod.tdCell, { flex: 2, textAlign: 'right', fontFamily: 'ManropeBold', color: '#12283E' }]}>
                             {fmtMoney(item.quantity * item.costPerUnit)}
                           </Text>
                           <TouchableOpacity onPress={() => removeDecorItem(item.id)} style={{ width: 30, alignItems: 'center' }}>
-                            <Text style={{ color: '#e74c3c', fontSize: 16, fontWeight: '700' }}>x</Text>
+                            <Text style={{ color: '#e74c3c', fontSize: 16, fontFamily: 'ManropeBold' }}>x</Text>
                           </TouchableOpacity>
                         </>
                       ) : (
@@ -769,7 +772,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                           <Text style={[dmod.tdCell, { flex: 3 }]}>{item.name || '—'}</Text>
                           <Text style={[dmod.tdCell, { flex: 1, textAlign: 'right' }]}>{item.quantity}</Text>
                           <Text style={[dmod.tdCell, { flex: 2, textAlign: 'right' }]}>{fmtMoney(item.costPerUnit)}</Text>
-                          <Text style={[dmod.tdCell, { flex: 2, textAlign: 'right', fontWeight: '700', color: '#1A1A2E' }]}>
+                          <Text style={[dmod.tdCell, { flex: 2, textAlign: 'right', fontFamily: 'ManropeBold', color: '#12283E' }]}>
                             {fmtMoney(item.quantity * item.costPerUnit)}
                           </Text>
                         </>
@@ -794,13 +797,13 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                   {/* Decor Quoted — customer-facing price finalised */}
                   <View style={dmod.quotedBox}>
                     <Text style={dmod.quotedLabel}>
-                      Decor Quoted  <Text style={{ fontWeight: '400', fontSize: 11, color: '#9B98C0' }}>(Finalised with Customer)</Text>
+                      Decor Quoted  <Text style={{ fontFamily: 'Manrope', fontSize: 11, color: '#607487' }}>(Finalised with Customer)</Text>
                     </Text>
                     <TextInput
                       style={dmod.quotedInput}
                       keyboardType="number-pad"
                       placeholder="Enter quoted amount"
-                      placeholderTextColor="#9B98C0"
+                      placeholderTextColor="#AEC3D3"
                       value={entry.quotedAmount > 0 ? entry.quotedAmount.toString() : ''}
                       onChangeText={v => upd({ quotedAmount: Number(v) || 0 })}
                     />
@@ -824,7 +827,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                     {entry.quotedAmount > 0 && (
                       <View style={dmod.calcRow}>
                         <Text style={dmod.calcLabel}>Quoted to Customer</Text>
-                        <Text style={[dmod.calcVal, { color: '#7B61FF', fontWeight: '700' }]}>{fmtMoney(entry.quotedAmount)}</Text>
+                        <Text style={[dmod.calcVal, { color: '#08756F', fontFamily: 'ManropeBold' }]}>{fmtMoney(entry.quotedAmount)}</Text>
                       </View>
                     )}
                     <View style={dmod.calcRow}>
@@ -834,7 +837,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                     {entry.quotedAmount > 0 && (
                       <View style={dmod.calcRow}>
                         <Text style={dmod.calcLabel}>Profit / Margin</Text>
-                        <Text style={[dmod.calcVal, { color: entry.quotedAmount >= total ? '#27ae60' : '#e74c3c', fontWeight: '700' }]}>
+                        <Text style={[dmod.calcVal, { color: entry.quotedAmount >= total ? '#27ae60' : '#e74c3c', fontFamily: 'ManropeBold' }]}>
                           {fmtMoney(entry.quotedAmount - total)}
                         </Text>
                       </View>
@@ -844,16 +847,16 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                       <Text style={[dmod.calcVal, { color: '#27ae60' }]}>- {fmtMoney(entry.advanceAmount + entry.settledAmount)}</Text>
                     </View>
                     <View style={[dmod.calcRow, dmod.calcTotalRow]}>
-                      <Text style={[dmod.calcLabel, { fontWeight: '700', color: '#1A1A2E' }]}>Remaining Balance</Text>
-                      <Text style={[dmod.calcVal, { fontWeight: '800', fontSize: 16, color: bal > 0 ? '#e74c3c' : '#27ae60' }]}>{fmtMoney(bal)}</Text>
+                      <Text style={[dmod.calcLabel, { fontFamily: 'ManropeBold', color: '#12283E' }]}>Remaining Balance</Text>
+                      <Text style={[dmod.calcVal, { fontFamily: 'ManropeExtraBold', fontSize: 16, color: bal > 0 ? '#e74c3c' : '#27ae60' }]}>{fmtMoney(bal)}</Text>
                     </View>
                   </View>
                 </>
               ) : (
                 <View style={dmod.payGrid}>
                   {([
-                    ...(entry.quotedAmount > 0 ? [['Quoted', fmtMoney(entry.quotedAmount), '#7B61FF']] : []),
-                    ['Our Cost',  fmtMoney(total),                          '#1A1A2E'],
+                    ...(entry.quotedAmount > 0 ? [['Quoted', fmtMoney(entry.quotedAmount), '#08756F']] : []),
+                    ['Our Cost',  fmtMoney(total),                          '#12283E'],
                     ...(entry.quotedAmount > 0 ? [['Margin', fmtMoney(entry.quotedAmount - total), entry.quotedAmount >= total ? '#27ae60' : '#e74c3c']] : []),
                     ['Advance',     fmtMoney(entry.advanceAmount),             '#27ae60'],
                     ['Settled',     fmtMoney(entry.settledAmount),             '#27ae60'],
@@ -913,14 +916,14 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                           placeholder="Description" value={r.description}
                           onChangeText={v => updateRequiredItem(r.id, { description: v })} />
                         <TouchableOpacity onPress={() => removeRequiredItem(r.id)} style={{ width: 30, alignItems: 'center' }}>
-                          <Text style={{ color: '#e74c3c', fontSize: 16, fontWeight: '700' }}>x</Text>
+                          <Text style={{ color: '#e74c3c', fontSize: 16, fontFamily: 'ManropeBold' }}>x</Text>
                         </TouchableOpacity>
                       </>
                     ) : (
                       <>
-                        <Text style={[dmod.tdCell, { flex: 2, fontWeight: '600' }]}>{r.name || '—'}</Text>
-                        <Text style={[dmod.tdCell, { flex: 1, color: '#9B98C0' }]}>x{r.quantity}</Text>
-                        <Text style={[dmod.tdCell, { flex: 2, color: '#9B98C0' }]}>{r.description || '—'}</Text>
+                        <Text style={[dmod.tdCell, { flex: 2, fontFamily: 'ManropeSemiBold' }]}>{r.name || '—'}</Text>
+                        <Text style={[dmod.tdCell, { flex: 1, color: '#607487' }]}>x{r.quantity}</Text>
+                        <Text style={[dmod.tdCell, { flex: 2, color: '#607487' }]}>{r.description || '—'}</Text>
                       </>
                     )}
                   </View>
@@ -965,10 +968,10 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
         <TouchableOpacity style={{ flex: 1, backgroundColor: '#00000060' }} activeOpacity={1} onPress={() => setShowBookingPicker(false)}>
           <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '75%', padding: 16 }}
             onStartShouldSetResponder={() => true}>
-            <Text style={{ fontSize: 16, fontWeight: '700', color: '#1A1A2E', marginBottom: 12 }}>Select a Booking</Text>
+            <Text style={{ fontSize: 16, fontFamily: 'ManropeBold', color: '#12283E', marginBottom: 12 }}>Select a Booking</Text>
             <TextInput
-              style={{ backgroundColor: '#F7F5FF', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', padding: 10, marginBottom: 10, fontSize: 14, color: '#1A1A2E' }}
-              placeholder="Search client, venue, event…" placeholderTextColor="#9B98C0"
+              style={{ backgroundColor: '#F6F9FB', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', padding: 10, marginBottom: 10, fontSize: 14, color: '#12283E' }}
+              placeholder="Search client, venue, event…" placeholderTextColor="#AEC3D3"
               value={bookingSearch} onChangeText={setBookingSearch} autoFocus
             />
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -980,15 +983,15 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                 .map(b => (
                   <TouchableOpacity
                     key={b._id}
-                    style={{ padding: 12, borderRadius: 10, marginBottom: 6, backgroundColor: entry.bookingId === b._id ? 'rgba(123,97,255,0.07)' : '#F7F5FF', borderWidth: 1, borderColor: entry.bookingId === b._id ? 'rgba(123,97,255,0.3)' : 'rgba(123,97,255,0.1)' }}
+                    style={{ padding: 12, borderRadius: 10, marginBottom: 6, backgroundColor: entry.bookingId === b._id ? 'rgba(8,117,111,0.07)' : '#F6F9FB', borderWidth: 1, borderColor: entry.bookingId === b._id ? 'rgba(8,117,111,0.3)' : 'rgba(8,117,111,0.1)' }}
                     onPress={() => { upd({ bookingId: b._id }); setShowBookingPicker(false); }}
                   >
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#1A1A2E' }}>{b.venue}  ·  {b.date}</Text>
+                    <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E' }}>{b.venue}  ·  {b.date}</Text>
                     <Text style={{ fontSize: 12, color: '#666', marginTop: 2 }}>{b.client}  —  {b.eventName}</Text>
                   </TouchableOpacity>
                 ))
               }
-              {bookings.length === 0 && <Text style={{ color: '#9B98C0', textAlign: 'center', padding: 24 }}>No bookings found</Text>}
+              {bookings.length === 0 && <Text style={{ color: '#607487', textAlign: 'center', padding: 24 }}>No bookings found</Text>}
             </ScrollView>
           </View>
         </TouchableOpacity>
@@ -1008,6 +1011,8 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
 
 // ── Main Screen ────────────────────────────────────────────────────────────────
 export default function DecorScreen() {
+  const {width} = useWindowDimensions();
+  const safe = useSafeAreaInsets();
   const [entries,         setEntries]         = useState<DecorEntry[]>([]);
   const [loading,         setLoading]         = useState(true);
   const [search,          setSearch]          = useState('');
@@ -1070,8 +1075,8 @@ export default function DecorScreen() {
 
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#EEF0FF' }}>
-        <Text style={{ fontSize: 15, color: '#6E6E8D' }}>Loading decors…</Text>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F1F5F7' }}>
+        <Text style={{ fontSize: 15, color: '#566B7D' }}>Loading decors…</Text>
       </View>
     );
   }
@@ -1100,7 +1105,7 @@ export default function DecorScreen() {
   return (
     <View style={main.container}>
       {/* Top bar */}
-      <View style={main.topBar}>
+      <View style={[main.topBar, { paddingTop: safe.top + 16 }]}>
         <Text style={main.topTitle}>Decor</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TouchableOpacity style={main.manageBtn} onPress={() => setShowManageItems(true)}>
@@ -1118,7 +1123,7 @@ export default function DecorScreen() {
         <View style={main.stickyBar}>
           <View style={main.searchRow}>
             <TextInput style={main.searchInput} placeholder="Search by name, customer, mobile..."
-              placeholderTextColor="#9B98C0" value={search} onChangeText={setSearch} />
+              placeholderTextColor="#AEC3D3" value={search} onChangeText={setSearch} />
             <TouchableOpacity style={main.sortBtn} onPress={() => setShowSort(true)}>
               <Text style={main.sortBtnTxt}>Sort</Text>
             </TouchableOpacity>
@@ -1137,7 +1142,7 @@ export default function DecorScreen() {
           <View style={main.statusRow}>
             {(['All', 'pending', 'partial', 'completed'] as const).map(s => {
               const active = filterStatus === s;
-              const color  = s === 'All' ? '#7B61FF' : PAY_COLOR[s as PaymentStatus];
+              const color  = s === 'All' ? '#08756F' : PAY_COLOR[s as PaymentStatus];
               return (
                 <TouchableOpacity key={s} onPress={() => setFilterStatus(s)}
                   style={[main.statusChip, { backgroundColor: active ? color : color + '18', borderColor: active ? color : color + '40' }]}>
@@ -1153,7 +1158,7 @@ export default function DecorScreen() {
         {/* Summary cards */}
         <View style={main.summaryRow}>
           {([
-            ['Total\nEvents',   entries.length.toString(), '#7B61FF'],
+            ['Total\nEvents',   entries.length.toString(), '#08756F'],
             ['Total\nRevenue',  fmtMoney(totalRevenue),    '#27ae60'],
             ['Pending\nBalance',fmtMoney(pendingBal),      '#e74c3c'],
             ['Upcoming\nEvents',upcomingCount.toString(),  '#2980b9'],
@@ -1179,14 +1184,18 @@ export default function DecorScreen() {
             <Text style={main.emptyHint}>Adjust filters or tap "+ Add Decor" to create one.</Text>
           </View>
         ) : (
-          displayed.map(e => (
-            <DecorCard key={e.id} entry={e}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+            {displayed.map(e => (
+              <View key={e.id} style={{ width: width >= 960 ? '50%' : '100%' }}>
+            <DecorCard entry={e}
               onView={()   => setSelected({ entry: e, editing: false })}
               onEdit={()   => setSelected({ entry: e, editing: true  })}
-              onPrint={()  => printDecorEntry(e)}
+              onPrint={withPrices => printDecorEntry(e, withPrices)}
               onDelete={()  => handleDelete(e.id)}
             />
-          ))
+              </View>
+            ))}
+          </View>
         )}
 
         <View style={{ height: 60 }} />
@@ -1195,13 +1204,13 @@ export default function DecorScreen() {
       {/* Sort modal */}
       <Modal transparent statusBarTranslucent animationType="fade" visible={showSort} onRequestClose={() => setShowSort(false)}>
         <TouchableOpacity style={sel.overlay} onPress={() => setShowSort(false)} activeOpacity={1}>
-          <View style={[sel.sheet, { width: SW * 0.8 }]}>
-            <Text style={{ fontSize: 15, fontWeight: '800', color: '#1A1A2E', marginBottom: 12 }}>Sort By</Text>
+          <View style={[sel.sheet, { width: '80%' }]}>
+            <Text style={{ fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#12283E', marginBottom: 12 }}>Sort By</Text>
             {SORT_OPTIONS.map(o => (
               <TouchableOpacity key={o} style={[sel.option, sortBy === o && sel.optionActive]}
                 onPress={() => { setSortBy(o); setShowSort(false); }}>
                 <Text style={[sel.optionTxt, sortBy === o && sel.optionActiveTxt]}>{o}</Text>
-                {sortBy === o && <Text style={{ color: '#7B61FF', fontWeight: '700' }}>&#10003;</Text>}
+                {sortBy === o && <Text style={{ color: '#08756F', fontFamily: 'ManropeBold' }}>&#10003;</Text>}
               </TouchableOpacity>
             ))}
           </View>
@@ -1245,155 +1254,155 @@ export default function DecorScreen() {
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const main = StyleSheet.create({
-  container:      { flex: 1, backgroundColor: '#EEF0FF' },
-  topBar:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 52, paddingBottom: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: 'rgba(123,97,255,0.12)' },
-  topTitle:       { fontSize: 22, fontWeight: '800', color: '#1A1A2E', letterSpacing: -0.3 },
-  addBtn:         { backgroundColor: '#7B61FF', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 22 },
-  addBtnTxt:      { color: '#fff', fontWeight: '700', fontSize: 14, letterSpacing: 0.1 },
-  manageBtn:      { backgroundColor: 'rgba(123,97,255,0.12)', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(123,97,255,0.25)' },
-  manageBtnTxt:   { color: '#7B61FF', fontWeight: '700', fontSize: 13 },
-  stickyBar:      { backgroundColor: '#EEF0FF', paddingTop: 12, paddingBottom: 4 },
+  container:      { flex: 1, backgroundColor: '#F1F5F7' },
+  topBar:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18,  paddingBottom: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: 'rgba(8,117,111,0.12)' },
+  topTitle:       { fontSize: 22, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.6 },
+  addBtn:         { backgroundColor: '#08756F', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 11 },
+  addBtnTxt:      { color: '#fff', fontFamily: 'ManropeBold', fontSize: 14, letterSpacing: 0.1 },
+  manageBtn:      { backgroundColor: 'rgba(8,117,111,0.12)', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 11, borderWidth: 1, borderColor: 'rgba(8,117,111,0.25)' },
+  manageBtnTxt:   { color: '#08756F', fontFamily: 'ManropeBold', fontSize: 13 },
+  stickyBar:      { backgroundColor: '#F1F5F7', paddingTop: 12, paddingBottom: 4 },
   searchRow:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 10, marginBottom: 10 },
-  searchInput:    { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', paddingHorizontal: 16, paddingVertical: 11, fontSize: 14, color: '#1A1A2E' },
-  sortBtn:        { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', paddingHorizontal: 16, paddingVertical: 11 },
-  sortBtnTxt:     { fontSize: 13, fontWeight: '700', color: '#6E6E8D' },
+  searchInput:    { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 11, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', paddingHorizontal: 16, paddingVertical: 11, fontFamily: 'Manrope', fontSize: 14, color: '#12283E' },
+  sortBtn:        { backgroundColor: '#FFFFFF', borderRadius: 11, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', paddingHorizontal: 16, paddingVertical: 11 },
+  sortBtnTxt:     { fontSize: 13, fontFamily: 'ManropeBold', color: '#566B7D' },
   chipScroll:     { marginBottom: 10 },
-  chip:           { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)', backgroundColor: '#FFFFFF' },
-  chipActive:     { backgroundColor: '#7B61FF', borderColor: '#7B61FF' },
-  chipTxt:        { fontSize: 12, fontWeight: '600', color: '#6E6E8D' },
+  chip:           { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)', backgroundColor: '#FFFFFF' },
+  chipActive:     { backgroundColor: '#08756F', borderColor: '#08756F' },
+  chipTxt:        { fontSize: 12, fontFamily: 'ManropeSemiBold', color: '#566B7D' },
   chipTxtActive:  { color: '#fff' },
   statusRow:      { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
-  statusChip:     { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 14, borderWidth: 1 },
-  statusChipTxt:  { fontSize: 12, fontWeight: '700' },
+  statusChip:     { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 11, borderWidth: 1 },
+  statusChipTxt:  { fontSize: 12, fontFamily: 'ManropeBold' },
   summaryRow:     { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 12 },
-  summaryCard:    { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, padding: 12, alignItems: 'center', borderTopWidth: 3, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 2 },
-  summaryVal:     { fontSize: 14, fontWeight: '800', marginBottom: 3 },
-  summaryLabel:   { fontSize: 9, color: '#9B98C0', fontWeight: '600', textAlign: 'center', letterSpacing: 0.2 },
+  summaryCard:    { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, padding: 12, alignItems: 'center', borderTopWidth: 3, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 8, elevation: 2 },
+  summaryVal:     { fontSize: 14, fontFamily: 'ManropeExtraBold', marginBottom: 3 },
+  summaryLabel:   { fontSize: 10, color: '#607487', fontFamily: 'ManropeSemiBold', textAlign: 'center', letterSpacing: 0.2 },
   resultsBar:     { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 8 },
-  resultsCount:   { fontSize: 13, fontWeight: '700', color: '#6E6E8D' },
-  sortedBy:       { fontSize: 11, color: '#9B98C0', fontWeight: '500' },
+  resultsCount:   { fontSize: 13, fontFamily: 'ManropeBold', color: '#566B7D' },
+  sortedBy:       { fontSize: 11, color: '#607487', fontFamily: 'ManropeSemiBold' },
   empty:          { alignItems: 'center', marginTop: 72, paddingHorizontal: 32 },
   emptyIcon:      { fontSize: 54, marginBottom: 16 },
-  emptyTitle:     { fontSize: 17, fontWeight: '700', color: '#6E6E8D' },
-  emptyHint:      { fontSize: 13, color: '#9B98C0', marginTop: 8, textAlign: 'center', fontWeight: '500' },
+  emptyTitle:     { fontSize: 17, fontFamily: 'ManropeBold', color: '#566B7D' },
+  emptyHint:      { fontSize: 13, color: '#607487', marginTop: 8, textAlign: 'center', fontFamily: 'ManropeSemiBold' },
 });
 
 const dc = StyleSheet.create({
-  card:         { marginHorizontal: 16, marginBottom: 14, backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.1, shadowRadius: 12, elevation: 4 },
+  card:         { marginHorizontal: 16, marginBottom: 14, backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.07, shadowRadius: 12, elevation: 4 },
   topRow:       { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
-  eventName:    { fontSize: 17, fontWeight: '800', color: '#1A1A2E', letterSpacing: -0.2 },
-  customer:     { fontSize: 12, color: '#9B98C0', fontWeight: '500' },
-  typeBadge:    { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(123,97,255,0.1)' },
-  typeBadgeTxt: { fontSize: 11, fontWeight: '700', color: '#7B61FF' },
+  eventName:    { fontSize: 17, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.2 },
+  customer:     { fontSize: 12, color: '#607487', fontFamily: 'ManropeSemiBold' },
+  typeBadge:    { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(8,117,111,0.1)' },
+  typeBadgeTxt: { fontSize: 11, fontFamily: 'ManropeBold', color: '#08756F' },
   statusBadge:  { paddingHorizontal: 11, paddingVertical: 5, borderRadius: 12 },
-  statusTxt:    { fontSize: 11, fontWeight: '800' },
+  statusTxt:    { fontSize: 11, fontFamily: 'ManropeExtraBold' },
   imgRow:       { marginBottom: 10 },
-  thumb:        { width: 72, height: 72, borderRadius: 12, marginRight: 8, backgroundColor: '#1A1A2E' },
+  thumb:        { width: 72, height: 72, borderRadius: 12, marginRight: 8, backgroundColor: '#12283E' },
   metaRow:      { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 12 },
-  meta:         { fontSize: 12, color: '#6E6E8D', fontWeight: '500' },
+  meta:         { fontSize: 12, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
   upcomingChip: { backgroundColor: 'rgba(59,130,246,0.1)', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
-  upcomingTxt:  { fontSize: 11, fontWeight: '700', color: '#3B82F6' },
-  finRow:       { flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(123,97,255,0.08)', paddingTop: 12, marginBottom: 14 },
+  upcomingTxt:  { fontSize: 11, fontFamily: 'ManropeBold', color: '#2664BD' },
+  finRow:       { flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(8,117,111,0.08)', paddingTop: 12, marginBottom: 14 },
   finItem:      { flex: 1, alignItems: 'center' },
-  finLabel:     { fontSize: 10, color: '#9B98C0', fontWeight: '500' },
-  finVal:       { fontSize: 14, fontWeight: '800', color: '#1A1A2E', marginTop: 3 },
+  finLabel:     { fontSize: 10, color: '#607487', fontFamily: 'ManropeSemiBold' },
+  finVal:       { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#12283E', marginTop: 3 },
   actionRow:    { flexDirection: 'row', gap: 8 },
   btn:          { flex: 1, paddingVertical: 10, borderRadius: 12, alignItems: 'center' },
-  btnTxt:       { fontSize: 12, fontWeight: '700' },
-  createdDate:  { fontSize: 10, color: 'rgba(123,97,255,0.3)', marginTop: 12, textAlign: 'right', fontWeight: '500' },
+  btnTxt:       { fontSize: 12, fontFamily: 'ManropeBold' },
+  createdDate:  { fontSize: 10, color: 'rgba(8,117,111,0.3)', marginTop: 12, textAlign: 'right', fontFamily: 'ManropeSemiBold' },
 });
 
 const dmod = StyleSheet.create({
-  navbar:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingBottom: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: 'rgba(123,97,255,0.12)' },
+  navbar:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingBottom: 14, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: 'rgba(8,117,111,0.12)' },
   navBack:       { paddingVertical: 4, paddingRight: 8, minWidth: 60 },
-  navBackTxt:    { fontSize: 14, fontWeight: '700', color: '#7B61FF' },
-  navTitle:      { flex: 1, fontSize: 16, fontWeight: '800', color: '#1A1A2E', textAlign: 'center', marginHorizontal: 8, letterSpacing: -0.2 },
-  navIconBtn:    { backgroundColor: 'rgba(123,97,255,0.1)', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 },
-  navIconTxt:    { fontSize: 12, fontWeight: '700', color: '#6E6E8D' },
-  navSave:       { backgroundColor: '#7B61FF', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 8 },
-  navSaveTxt:    { color: '#fff', fontWeight: '700', fontSize: 14 },
-  navEdit:       { backgroundColor: 'rgba(123,97,255,0.1)', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 8 },
-  navEditTxt:    { color: '#7B61FF', fontWeight: '700', fontSize: 14 },
+  navBackTxt:    { fontSize: 14, fontFamily: 'ManropeBold', color: '#08756F' },
+  navTitle:      { flex: 1, fontSize: 16, fontFamily: 'ManropeExtraBold', color: '#12283E', textAlign: 'center', marginHorizontal: 8, letterSpacing: -0.2 },
+  navIconBtn:    { backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 },
+  navIconTxt:    { fontSize: 12, fontFamily: 'ManropeBold', color: '#566B7D' },
+  navSave:       { backgroundColor: '#08756F', borderRadius: 14, paddingHorizontal: 18, paddingVertical: 8 },
+  navSaveTxt:    { color: '#fff', fontFamily: 'ManropeBold', fontSize: 14 },
+  navEdit:       { backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 14, paddingHorizontal: 16, paddingVertical: 8 },
+  navEditTxt:    { color: '#08756F', fontFamily: 'ManropeBold', fontSize: 14 },
   statusBanner:  { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, marginTop: 14, marginBottom: 6, borderRadius: 16, padding: 16, borderWidth: 1 },
-  statusTitle:   { fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
-  statusSub:     { fontSize: 11, color: '#9B98C0', marginTop: 3, fontWeight: '500' },
+  statusTitle:   { fontSize: 15, fontFamily: 'ManropeExtraBold', letterSpacing: -0.2 },
+  statusSub:     { fontSize: 11, color: '#607487', marginTop: 3, fontFamily: 'ManropeSemiBold' },
   statusDot:     { width: 12, height: 12, borderRadius: 6 },
-  section:       { marginHorizontal: 16, marginTop: 14, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 18, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 2 },
-  sectionTitle:  { fontSize: 15, fontWeight: '800', color: '#1A1A2E', marginBottom: 12, letterSpacing: -0.2 },
+  section:       { marginHorizontal: 16, marginTop: 14, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 18, shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 2 },
+  sectionTitle:  { fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#12283E', marginBottom: 12, letterSpacing: -0.2 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  hint:          { fontSize: 13, color: '#9B98C0', fontStyle: 'italic', paddingVertical: 4, fontWeight: '500' },
-  label:         { fontSize: 11, fontWeight: '700', color: '#6E6E8D', marginTop: 14, marginBottom: 7, textTransform: 'uppercase', letterSpacing: 0.8 },
-  input:         { backgroundColor: '#F7F5FF', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: '#1A1A2E' },
+  hint:          { fontSize: 13, color: '#607487', fontStyle: 'italic', paddingVertical: 4, fontFamily: 'ManropeSemiBold' },
+  label:         { fontSize: 11, fontFamily: 'ManropeBold', color: '#566B7D', marginTop: 14, marginBottom: 7, textTransform: 'uppercase', letterSpacing: 0.8 },
+  input:         { backgroundColor: '#F6F9FB', borderRadius: 12, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', paddingHorizontal: 14, paddingVertical: 12, fontFamily: 'Manrope', fontSize: 14, color: '#12283E' },
   imgWrap:       { marginRight: 8, position: 'relative' },
-  imgThumb:      { width: 90, height: 90, borderRadius: 14, backgroundColor: '#1A1A2E' },
+  imgThumb:      { width: 90, height: 90, borderRadius: 14, backgroundColor: '#12283E' },
   imgRemove:     { position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.65)', alignItems: 'center', justifyContent: 'center' },
-  imgAddBtn:     { width: 90, height: 90, borderRadius: 14, borderWidth: 2, borderColor: '#7B61FF', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(123,97,255,0.04)' },
-  imgAddPlus:    { fontSize: 28, color: '#7B61FF', fontWeight: '300' },
-  imgAddLabel:   { fontSize: 10, color: '#7B61FF', fontWeight: '700', marginTop: 2 },
-  infoTable:     { borderWidth: 1, borderColor: 'rgba(123,97,255,0.1)', borderRadius: 12, overflow: 'hidden' },
-  infoRow:       { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: 'rgba(123,97,255,0.06)' },
-  infoKey:       { fontSize: 12, color: '#9B98C0', fontWeight: '600' },
-  infoVal:       { fontSize: 13, color: '#1A1A2E', fontWeight: '600', flex: 1, textAlign: 'right' },
-  tableHead:     { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F7F5FF', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, marginBottom: 2 },
-  thCell:        { fontSize: 11, fontWeight: '700', color: '#9B98C0' },
+  imgAddBtn:     { width: 90, height: 90, borderRadius: 14, borderWidth: 2, borderColor: '#08756F', borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(8,117,111,0.04)' },
+  imgAddPlus:    { fontSize: 28, color: '#08756F', fontWeight: '300' },
+  imgAddLabel:   { fontSize: 10, color: '#08756F', fontFamily: 'ManropeBold', marginTop: 2 },
+  infoTable:     { borderWidth: 1, borderColor: 'rgba(8,117,111,0.1)', borderRadius: 12, overflow: 'hidden' },
+  infoRow:       { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: 'rgba(8,117,111,0.06)' },
+  infoKey:       { fontSize: 12, color: '#607487', fontFamily: 'ManropeSemiBold' },
+  infoVal:       { fontSize: 13, color: '#12283E', fontFamily: 'ManropeSemiBold', flex: 1, textAlign: 'right' },
+  tableHead:     { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F6F9FB', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, marginBottom: 2 },
+  thCell:        { fontSize: 11, fontFamily: 'ManropeBold', color: '#607487' },
   tableRow:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 9, borderRadius: 8, gap: 4 },
-  tdCell:        { fontSize: 13, color: '#1A1A2E' },
-  cellInput:     { backgroundColor: '#F7F5FF', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', paddingHorizontal: 10, paddingVertical: 8, fontSize: 12, color: '#1A1A2E' },
-  totalBar:      { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#7B61FF', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, marginTop: 10 },
-  totalBarLabel: { fontSize: 13, fontWeight: '700', color: '#fff' },
-  totalBarVal:   { fontSize: 17, fontWeight: '800', color: '#fff' },
-  addRowBtn:     { backgroundColor: 'rgba(123,97,255,0.1)', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 7 },
-  addRowTxt:     { fontSize: 12, fontWeight: '700', color: '#7B61FF' },
+  tdCell:        { fontFamily: 'Manrope', fontSize: 13, color: '#12283E' },
+  cellInput:     { backgroundColor: '#F6F9FB', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', paddingHorizontal: 10, paddingVertical: 8, fontFamily: 'Manrope', fontSize: 12, color: '#12283E' },
+  totalBar:      { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#08756F', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, marginTop: 10 },
+  totalBarLabel: { fontSize: 13, fontFamily: 'ManropeBold', color: '#fff' },
+  totalBarVal:   { fontSize: 17, fontFamily: 'ManropeExtraBold', color: '#fff' },
+  addRowBtn:     { backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 7 },
+  addRowTxt:     { fontSize: 12, fontFamily: 'ManropeBold', color: '#08756F' },
   copyBtn:       { backgroundColor: 'rgba(39,174,96,0.1)', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderColor: 'rgba(39,174,96,0.25)' },
-  copyBtnTxt:    { fontSize: 12, fontWeight: '700', color: '#27ae60' },
+  copyBtnTxt:    { fontSize: 12, fontFamily: 'ManropeBold', color: '#27ae60' },
   payGrid:       { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  payGridItem:   { flex: 1, backgroundColor: '#F7F5FF', borderRadius: 12, padding: 12, alignItems: 'center' },
-  payGridLabel:  { fontSize: 10, color: '#9B98C0', marginBottom: 4, fontWeight: '500' },
-  payGridVal:    { fontSize: 14, fontWeight: '800', color: '#1A1A2E' },
-  quotedBox:     { backgroundColor: 'rgba(123,97,255,0.07)', borderRadius: 14, padding: 14, borderWidth: 1.5, borderColor: 'rgba(123,97,255,0.3)' },
-  quotedLabel:   { fontSize: 13, fontWeight: '700', color: '#7B61FF', marginBottom: 8 },
-  quotedInput:   { backgroundColor: '#fff', borderRadius: 10, borderWidth: 1.5, borderColor: '#7B61FF', paddingHorizontal: 14, paddingVertical: 12, fontSize: 18, fontWeight: '700', color: '#7B61FF' },
-  calcBox:       { backgroundColor: '#F7F5FF', borderRadius: 14, padding: 14, marginTop: 12, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' },
+  payGridItem:   { flex: 1, backgroundColor: '#F6F9FB', borderRadius: 12, padding: 12, alignItems: 'center' },
+  payGridLabel:  { fontSize: 10, color: '#607487', marginBottom: 4, fontFamily: 'ManropeSemiBold' },
+  payGridVal:    { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#12283E' },
+  quotedBox:     { backgroundColor: 'rgba(8,117,111,0.07)', borderRadius: 14, padding: 14, borderWidth: 1.5, borderColor: 'rgba(8,117,111,0.3)' },
+  quotedLabel:   { fontSize: 13, fontFamily: 'ManropeBold', color: '#08756F', marginBottom: 8 },
+  quotedInput:   { backgroundColor: '#fff', borderRadius: 10, borderWidth: 1.5, borderColor: '#08756F', paddingHorizontal: 14, paddingVertical: 12, fontSize: 18, fontFamily: 'ManropeBold', color: '#08756F' },
+  calcBox:       { backgroundColor: '#F6F9FB', borderRadius: 14, padding: 14, marginTop: 12, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' },
   calcRow:       { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
-  calcTotalRow:  { borderTopWidth: 1, borderTopColor: 'rgba(123,97,255,0.15)', marginTop: 4, paddingTop: 10 },
-  calcLabel:     { fontSize: 13, color: '#6E6E8D', fontWeight: '500' },
-  calcVal:       { fontSize: 13, fontWeight: '600', color: '#1A1A2E' },
+  calcTotalRow:  { borderTopWidth: 1, borderTopColor: 'rgba(8,117,111,0.15)', marginTop: 4, paddingTop: 10 },
+  calcLabel:     { fontSize: 13, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
+  calcVal:       { fontSize: 13, fontFamily: 'ManropeSemiBold', color: '#12283E' },
   statusPill:    { borderRadius: 12, paddingVertical: 11, alignItems: 'center', borderWidth: 1, marginTop: 12 },
-  statusPillTxt: { fontSize: 13, fontWeight: '700' },
+  statusPillTxt: { fontSize: 13, fontFamily: 'ManropeBold' },
   reqRow:        { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 10, gap: 8, borderRadius: 8 },
-  commentsBox:   { fontSize: 14, color: '#1A1A2E', lineHeight: 22, backgroundColor: '#F7F5FF', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: 'rgba(123,97,255,0.12)' },
+  commentsBox:   { fontFamily: 'Manrope', fontSize: 14, color: '#12283E', lineHeight: 22, backgroundColor: '#F6F9FB', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: 'rgba(8,117,111,0.12)' },
   bottomRow:     { flexDirection: 'row', gap: 12, marginHorizontal: 16, marginTop: 18 },
-  cancelBtn:     { flex: 1, paddingVertical: 15, borderRadius: 16, borderWidth: 1.5, borderColor: 'rgba(123,97,255,0.2)', alignItems: 'center' },
-  cancelBtnTxt:  { fontSize: 15, fontWeight: '700', color: '#9B98C0' },
-  saveBtn:       { flex: 2, paddingVertical: 15, borderRadius: 16, backgroundColor: '#7B61FF', alignItems: 'center' },
-  saveBtnTxt:    { fontSize: 15, fontWeight: '700', color: '#fff' },
+  cancelBtn:     { flex: 1, paddingVertical: 15, borderRadius: 16, borderWidth: 1.5, borderColor: 'rgba(8,117,111,0.2)', alignItems: 'center' },
+  cancelBtnTxt:  { fontSize: 15, fontFamily: 'ManropeBold', color: '#607487' },
+  saveBtn:       { flex: 2, paddingVertical: 15, borderRadius: 16, backgroundColor: '#08756F', alignItems: 'center' },
+  saveBtnTxt:    { fontSize: 15, fontFamily: 'ManropeBold', color: '#fff' },
 
-  carouselImg:   { width: SW - 32, height: 260, borderRadius: 16, backgroundColor: '#1A1A2E' },
+  carouselImg:   { width: SW - 32, height: 260, borderRadius: 16, backgroundColor: '#12283E' },
   dotsRow:       { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 12, gap: 6 },
-  dot:           { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(123,97,255,0.2)' },
-  dotActive:     { width: 10, height: 10, borderRadius: 5, backgroundColor: '#7B61FF' },
+  dot:           { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(8,117,111,0.2)' },
+  dotActive:     { width: 10, height: 10, borderRadius: 5, backgroundColor: '#08756F' },
 
   // Booking link
-  linkBookingBtn:      { borderWidth: 1.5, borderColor: 'rgba(123,97,255,0.5)', borderStyle: 'dashed', borderRadius: 14, padding: 14, alignItems: 'center', marginBottom: 10 },
-  linkBookingTxt:      { color: '#7B61FF', fontSize: 14, fontWeight: '600' },
-  linkedBookingCard:   { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(123,97,255,0.05)', borderWidth: 1, borderColor: 'rgba(123,97,255,0.18)', borderRadius: 14, padding: 14, marginBottom: 10 },
-  linkedBookingTitle:  { fontSize: 13, fontWeight: '700', color: '#1A1A2E' },
-  linkedBookingSub:    { fontSize: 11, color: '#6E6E8D', marginTop: 2, fontWeight: '500' },
+  linkBookingBtn:      { borderWidth: 1.5, borderColor: 'rgba(8,117,111,0.5)', borderStyle: 'dashed', borderRadius: 14, padding: 14, alignItems: 'center', marginBottom: 10 },
+  linkBookingTxt:      { color: '#08756F', fontSize: 14, fontFamily: 'ManropeSemiBold' },
+  linkedBookingCard:   { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(8,117,111,0.05)', borderWidth: 1, borderColor: 'rgba(8,117,111,0.18)', borderRadius: 14, padding: 14, marginBottom: 10 },
+  linkedBookingTitle:  { fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E' },
+  linkedBookingSub:    { fontSize: 11, color: '#566B7D', marginTop: 2, fontFamily: 'ManropeSemiBold' },
   clearLinkBtn:        { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EF44441A', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
-  clearLinkTxt:        { color: '#EF4444', fontSize: 13, fontWeight: '700' },
+  clearLinkTxt:        { color: '#EF4444', fontSize: 13, fontFamily: 'ManropeBold' },
 });
 
 const sel = StyleSheet.create({
-  trigger:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F7F5FF', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', paddingHorizontal: 12, paddingVertical: 11 },
-  triggerTxt:     { fontSize: 14, color: '#1A1A2E', flex: 1 },
-  arrow:          { fontSize: 11, color: '#9B98C0', marginLeft: 4 },
+  trigger:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F6F9FB', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', paddingHorizontal: 12, paddingVertical: 11 },
+  triggerTxt:     { fontFamily: 'Manrope', fontSize: 14, color: '#12283E', flex: 1 },
+  arrow:          { fontFamily: 'Manrope', fontSize: 11, color: '#607487', marginLeft: 4 },
   overlay:        { flex: 1, backgroundColor: 'rgba(0,0,0,0.42)', justifyContent: 'center', alignItems: 'center' },
   centerer:       { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  sheet:          { backgroundColor: '#fff', borderRadius: 18, padding: 16, width: SW * 0.88, maxHeight: SH * 0.6 },
-  search:         { backgroundColor: '#F7F5FF', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(123,97,255,0.15)', paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, marginBottom: 8 },
+  sheet:          { backgroundColor: '#fff', borderRadius: 18, padding: 16, width: '88%', maxWidth: 480, maxHeight: '75%' },
+  search:         { backgroundColor: '#F6F9FB', borderRadius: 10, borderWidth: 1, borderColor: 'rgba(8,117,111,0.15)', paddingHorizontal: 12, paddingVertical: 9, fontFamily: 'Manrope', fontSize: 14, marginBottom: 8 },
   option:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8 },
-  optionActive:   { backgroundColor: 'rgba(123,97,255,0.07)' },
-  optionTxt:      { fontSize: 14, color: '#1A1A2E' },
-  optionActiveTxt:{ color: '#7B61FF', fontWeight: '700' },
-  noResult:       { textAlign: 'center', color: '#9B98C0', paddingVertical: 20, fontStyle: 'italic' },
+  optionActive:   { backgroundColor: 'rgba(8,117,111,0.07)' },
+  optionTxt:      { fontFamily: 'Manrope', fontSize: 14, color: '#12283E' },
+  optionActiveTxt:{ color: '#08756F', fontFamily: 'ManropeBold' },
+  noResult:       { textAlign: 'center', color: '#607487', paddingVertical: 20, fontStyle: 'italic' },
 });

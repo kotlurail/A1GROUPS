@@ -1,7 +1,8 @@
+import Modal from '../../lib/TabModal';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
-  View, Text, ScrollView, TouchableOpacity, Modal, TextInput,
+  View, Text, ScrollView, TouchableOpacity, TextInput,
   StyleSheet, Platform, Alert,
   StatusBar, Image,
 } from 'react-native';
@@ -109,8 +110,8 @@ const emptyEvent     = ():EventEntry=>({
 });
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
-const LT={bg:'#F4F6FB',card:'#FFFFFF',text:'#111827',sub:'#6B7280',border:'#E5E7EB',accent:'#6C63FF',input:'#F9FAFB'};
-const DK={bg:'#0D1117',card:'#161B22',text:'#E6EDF3',sub:'#8B949E',border:'#30363D',accent:'#818CF8',input:'#0D1117'};
+const LT={bg:'#F1F5F7',card:'#FFFFFF',text:'#111827',sub:'#6B7280',border:'#E5E7EB',accent:'#08756F',input:'#F9FAFB'};
+const DK={bg:'#0B1929',card:'#14283B',text:'#E6EDF3',sub:'#8B949E',border:'#30363D',accent:'#62E4CD',input:'#0B1929'};
 
 // ─── SelectField ──────────────────────────────────────────────────────────────
 function Sel({label,value,options,onChange,isDark,ph,allowCustom,onAddCustom}:{
@@ -146,8 +147,8 @@ function Sel({label,value,options,onChange,isDark,ph,allowCustom,onAddCustom}:{
               {canAdd&&(
                 <TouchableOpacity style={[s.selOpt,{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:t.accent+'12',borderRadius:10,marginBottom:4}]}
                   onPress={()=>pick(trimmed,true)}>
-                  <Text style={{color:t.accent,fontSize:16,fontWeight:'800'}}>+</Text>
-                  <Text style={{color:t.accent,fontWeight:'700',fontSize:14,flex:1}}>Add "{trimmed}"</Text>
+                  <Text style={{color:t.accent,fontSize:16,fontFamily: 'ManropeExtraBold'}}>+</Text>
+                  <Text style={{color:t.accent,fontFamily: 'ManropeBold',fontSize:14,flex:1}}>Add "{trimmed}"</Text>
                 </TouchableOpacity>
               )}
               {fil.map(o=>(
@@ -181,7 +182,7 @@ function ImageCarousel({images,onAdd,onRemove,isDark,uploading}:{images:string[]
   if(uploading) return (
     <View style={[s.carEmpty,{borderColor:t.border,backgroundColor:t.bg}]}>
       <Text style={{fontSize:24}}>⏳</Text>
-      <Text style={{color:t.accent,fontSize:12,marginTop:4,fontWeight:'700'}}>Uploading photos…</Text>
+      <Text style={{color:t.accent,fontSize:12,marginTop:4,fontFamily: 'ManropeBold'}}>Uploading photos…</Text>
     </View>
   );
 
@@ -204,20 +205,20 @@ function ImageCarousel({images,onAdd,onRemove,isDark,uploading}:{images:string[]
         </TouchableOpacity>
         {/* Counter */}
         <View style={s.carCounter}>
-          <Text style={{color:'#fff',fontSize:11,fontWeight:'600'}}>{cur+1}/{images.length}</Text>
+          <Text style={{color:'#fff',fontSize:11,fontFamily: 'ManropeSemiBold'}}>{cur+1}/{images.length}</Text>
         </View>
         {/* Add more */}
         <TouchableOpacity style={s.carAddMore} onPress={onAdd}>
-          <Text style={{color:'#fff',fontSize:11,fontWeight:'600'}}>+ Add</Text>
+          <Text style={{color:'#fff',fontSize:11,fontFamily: 'ManropeSemiBold'}}>+ Add</Text>
         </TouchableOpacity>
         {/* Prev / Next arrows */}
         {images.length>1&&(
           <>
             <TouchableOpacity style={[s.carArrow,{left:0}]} onPress={()=>setIdx(Math.max(0,cur-1))} disabled={cur===0}>
-              <Text style={{color:'#fff',fontSize:22,fontWeight:'700',opacity:cur===0?0.3:1}}>‹</Text>
+              <Text style={{color:'#fff',fontSize:22,fontFamily: 'ManropeBold',opacity:cur===0?0.3:1}}>‹</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[s.carArrow,{right:0}]} onPress={()=>setIdx(Math.min(images.length-1,cur+1))} disabled={cur===images.length-1}>
-              <Text style={{color:'#fff',fontSize:22,fontWeight:'700',opacity:cur===images.length-1?0.3:1}}>›</Text>
+              <Text style={{color:'#fff',fontSize:22,fontFamily: 'ManropeBold',opacity:cur===images.length-1?0.3:1}}>›</Text>
             </TouchableOpacity>
           </>
         )}
@@ -264,7 +265,7 @@ function DecorItemRow({item,onChange,onDelete,isDark,idx,allItems,onAddItem}:{
   return (
     <View style={[s.itemRow,{backgroundColor:t.bg,borderColor:t.border}]}>
       <View style={{flexDirection:'row',alignItems:'center',marginBottom:6}}>
-        <Text style={{color:t.sub,fontSize:11,fontWeight:'700',marginRight:6}}>#{idx+1}</Text>
+        <Text style={{color:t.sub,fontSize:11,fontFamily: 'ManropeBold',marginRight:6}}>#{idx+1}</Text>
         <View style={{flex:1}}>
           <Sel value={item.name} options={allItems} onChange={v=>onChange({name:v})} isDark={isDark} ph="Select decor item..." allowCustom onAddCustom={onAddItem}/>
         </View>
@@ -286,7 +287,7 @@ function DecorItemRow({item,onChange,onDelete,isDark,idx,allItems,onAddItem}:{
         <View style={{flex:1.5,alignItems:'flex-end'}}>
           <Text style={[s.label,{color:t.sub}]}>Total</Text>
           <View style={[s.miniInp,{backgroundColor:t.accent+'15',borderColor:t.accent+'30',justifyContent:'center'}]}>
-            <Text style={{color:t.accent,fontWeight:'700',fontSize:13}}>{total>0?fmt(total):'—'}</Text>
+            <Text style={{color:t.accent,fontFamily: 'ManropeBold',fontSize:13}}>{total>0?fmt(total):'—'}</Text>
           </View>
         </View>
       </View>
@@ -342,7 +343,7 @@ function DecorSectionBlock({section,onChange,onDelete,isDark,idx,allItems,onAddI
       {/* Section Header */}
       <TouchableOpacity style={[s.secHeader,{borderBottomColor:expanded?t.border:'transparent'}]} onPress={()=>setExpanded(!expanded)}>
         <View style={[s.secNum,{backgroundColor:t.accent+'20'}]}>
-          <Text style={{color:t.accent,fontWeight:'800',fontSize:12}}>{idx+1}</Text>
+          <Text style={{color:t.accent,fontFamily: 'ManropeExtraBold',fontSize:12}}>{idx+1}</Text>
         </View>
         <TextInput
           style={[s.secHeadInput,{color:t.text}]}
@@ -353,7 +354,7 @@ function DecorSectionBlock({section,onChange,onDelete,isDark,idx,allItems,onAddI
           onPress={e=>e.stopPropagation?.()}
         />
         <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-          {total>0&&<Text style={{color:t.accent,fontSize:12,fontWeight:'700'}}>{fmt(total)}</Text>}
+          {total>0&&<Text style={{color:t.accent,fontSize:12,fontFamily: 'ManropeBold'}}>{fmt(total)}</Text>}
           <Text style={{color:t.sub,fontSize:15}}>{expanded?'▲':'▼'}</Text>
           <TouchableOpacity onPress={onDelete} style={{padding:4}}>
             <Text style={{color:'#e74c3c',fontSize:15}}>🗑</Text>
@@ -382,14 +383,14 @@ function DecorSectionBlock({section,onChange,onDelete,isDark,idx,allItems,onAddI
               isDark={isDark} allItems={allItems} onAddItem={onAddItem}/>
           ))}
           <TouchableOpacity style={[s.addItemBtn,{borderColor:t.accent}]} onPress={addItem}>
-            <Text style={{color:t.accent,fontWeight:'700',fontSize:13}}>+ Add Item</Text>
+            <Text style={{color:t.accent,fontFamily: 'ManropeBold',fontSize:13}}>+ Add Item</Text>
           </TouchableOpacity>
 
           {/* Totals */}
           <View style={[s.secTotals,{backgroundColor:t.accent+'08',borderColor:t.accent+'20'}]}>
             <View style={s.totRow}>
-              <Text style={{color:t.accent,fontSize:14,fontWeight:'800'}}>Section Total</Text>
-              <Text style={{color:t.accent,fontSize:16,fontWeight:'800'}}>{fmt(total)}</Text>
+              <Text style={{color:t.accent,fontSize:14,fontFamily: 'ManropeExtraBold'}}>Section Total</Text>
+              <Text style={{color:t.accent,fontSize:16,fontFamily: 'ManropeExtraBold'}}>{fmt(total)}</Text>
             </View>
           </View>
 
@@ -456,18 +457,18 @@ function EventCard({event,onView,onEdit,onDelete,onPrint,isDark}:{
     <View style={[s.eCard,{backgroundColor:t.card,borderColor:t.border}]}>
       {firstImg&&<Image source={{uri:firstImg}} style={s.eCardThumb} resizeMode="contain"/>}
       <View style={[s.eCardBadge,{backgroundColor:col+'20',borderColor:col+'40'}]}>
-        <Text style={{color:col,fontSize:10,fontWeight:'700'}}>{event.eventType}</Text>
+        <Text style={{color:col,fontSize:10,fontFamily: 'ManropeBold'}}>{event.eventType}</Text>
       </View>
       <View style={{padding:12}}>
         <View style={{flexDirection:'row',alignItems:'flex-start',marginBottom:4}}>
           <View style={{flex:1}}>
-            <Text style={{color:t.text,fontSize:15,fontWeight:'800'}}>{event.customerName||'Unnamed Customer'}</Text>
+            <Text style={{color:t.text,fontSize:15,fontFamily: 'ManropeExtraBold'}}>{event.customerName||'Unnamed Customer'}</Text>
             <Text style={{color:t.sub,fontSize:12}}>{event.eventType}</Text>
           </View>
           <View style={{alignItems:'flex-end'}}>
             {pf(event.quotedAmount)>0
-              ? <Text style={{color:t.accent,fontSize:16,fontWeight:'800'}}>{fmt(pf(event.quotedAmount))}</Text>
-              : <Text style={{color:t.accent,fontSize:16,fontWeight:'800'}}>{fmt(grand)}</Text>
+              ? <Text style={{color:t.accent,fontSize:16,fontFamily: 'ManropeExtraBold'}}>{fmt(pf(event.quotedAmount))}</Text>
+              : <Text style={{color:t.accent,fontSize:16,fontFamily: 'ManropeExtraBold'}}>{fmt(grand)}</Text>
             }
             {pf(event.quotedAmount)>0 && (
               <Text style={{color:'#27ae60',fontSize:11}}>Cost: {fmt(grand)}</Text>
@@ -547,10 +548,10 @@ function EventDetailView({initial,onBack,onSave,isDark,allItems,onAddItem}:{
       {/* Top Bar */}
       <View style={[s.detailBar,{backgroundColor:t.card,borderBottomColor:t.border}]}>
         <TouchableOpacity onPress={onBack} style={s.backBtn}>
-          <Text style={{color:t.accent,fontSize:16,fontWeight:'700'}}>← Back</Text>
+          <Text style={{color:t.accent,fontSize:16,fontFamily: 'ManropeBold'}}>← Back</Text>
         </TouchableOpacity>
         <View style={{flex:1,marginHorizontal:10}}>
-          <Text style={{color:t.text,fontWeight:'800',fontSize:14}} numberOfLines={1}>{ev.customerName||'New Event'}</Text>
+          <Text style={{color:t.text,fontFamily: 'ManropeExtraBold',fontSize:14}} numberOfLines={1}>{ev.customerName||'New Event'}</Text>
           <Text style={{color:t.sub,fontSize:11}} numberOfLines={1}>{ev.eventType}</Text>
         </View>
         <View style={{flexDirection:'row',gap:8}}>
@@ -558,7 +559,7 @@ function EventDetailView({initial,onBack,onSave,isDark,allItems,onAddItem}:{
             <Text style={{color:'#8e44ad',fontSize:13}}>🖨</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[s.topBtn,{backgroundColor:t.accent,borderColor:t.accent}]} onPress={()=>onSave(ev)}>
-            <Text style={{color:'#fff',fontWeight:'700',fontSize:13}}>Save</Text>
+            <Text style={{color:'#fff',fontFamily: 'ManropeBold',fontSize:13}}>Save</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -567,7 +568,7 @@ function EventDetailView({initial,onBack,onSave,isDark,allItems,onAddItem}:{
         {/* Event Info */}
         <TouchableOpacity style={[s.infoHeader,{backgroundColor:t.card,borderBottomColor:t.border}]} onPress={()=>setShowInfo(!showInfo)}>
           <Text style={{color:t.accent,fontSize:18}}>📋</Text>
-          <Text style={{color:t.text,fontWeight:'700',fontSize:14,flex:1,marginLeft:8}}>Event Information</Text>
+          <Text style={{color:t.text,fontFamily: 'ManropeBold',fontSize:14,flex:1,marginLeft:8}}>Event Information</Text>
           <Text style={{color:t.sub}}>{showInfo?'▲':'▼'}</Text>
         </TouchableOpacity>
         {showInfo&&(
@@ -589,9 +590,9 @@ function EventDetailView({initial,onBack,onSave,isDark,allItems,onAddItem}:{
         {/* Decor Sections */}
         <View style={{paddingHorizontal:14,marginTop:14}}>
           <View style={{flexDirection:'row',alignItems:'center',marginBottom:10}}>
-            <Text style={{color:t.text,fontSize:16,fontWeight:'800',flex:1}}>🎨 Decor Sections ({ev.decors.length})</Text>
+            <Text style={{color:t.text,fontSize:16,fontFamily: 'ManropeExtraBold',flex:1}}>🎨 Decor Sections ({ev.decors.length})</Text>
             <TouchableOpacity style={[s.addSecBtn,{backgroundColor:t.accent,borderColor:t.accent}]} onPress={addDecor}>
-              <Text style={{color:'#fff',fontWeight:'700',fontSize:13}}>+ Add Section</Text>
+              <Text style={{color:'#fff',fontFamily: 'ManropeBold',fontSize:13}}>+ Add Section</Text>
             </TouchableOpacity>
           </View>
           {ev.decors.map((d,i)=>(
@@ -603,12 +604,12 @@ function EventDetailView({initial,onBack,onSave,isDark,allItems,onAddItem}:{
 
         {/* Grand Total Panel */}
         <View style={[s.grandPanel,{backgroundColor:t.card,borderColor:t.accent+'30'}]}>
-          <Text style={{color:t.accent,fontSize:15,fontWeight:'800',marginBottom:12}}>💎 Event Grand Total</Text>
+          <Text style={{color:t.accent,fontSize:15,fontFamily: 'ManropeExtraBold',marginBottom:12}}>💎 Event Grand Total</Text>
 
           {/* Decor Quoted — customer-facing amount */}
           <View style={[s.quotedBox,{borderColor:t.accent+'50',backgroundColor:t.accent+'08'}]}>
-            <Text style={{color:t.accent,fontSize:12,fontWeight:'700',marginBottom:6}}>
-              Decor Quoted  <Text style={{fontWeight:'400',fontSize:11,color:t.sub}}>(Finalised with Customer)</Text>
+            <Text style={{color:t.accent,fontSize:12,fontFamily: 'ManropeBold',marginBottom:6}}>
+              Decor Quoted  <Text style={{fontFamily: 'Manrope',fontSize:11,color:t.sub}}>(Finalised with Customer)</Text>
             </Text>
             <TextInput
               style={[s.quotedInput,{color:t.accent,borderColor:t.accent+'60',backgroundColor:t.bg}]}
@@ -623,17 +624,17 @@ function EventDetailView({initial,onBack,onSave,isDark,allItems,onAddItem}:{
           {ev.decors.map(d=>(
             <View key={d.id} style={[s.grandRow,{borderBottomColor:t.border}]}>
               <Text style={{color:t.sub,fontSize:12,flex:1}} numberOfLines={1}>{d.heading||'Unnamed Section'}</Text>
-              <Text style={{color:t.text,fontSize:12,fontWeight:'600'}}>{fmt(secTotal(d))}</Text>
+              <Text style={{color:t.text,fontSize:12,fontFamily: 'ManropeSemiBold'}}>{fmt(secTotal(d))}</Text>
             </View>
           ))}
           <View style={[s.grandRow,{borderBottomColor:t.border,paddingTop:10}]}>
-            <Text style={{color:t.text,fontSize:14,fontWeight:'700',flex:1}}>Our Internal Cost</Text>
-            <Text style={{color:t.accent,fontSize:15,fontWeight:'800'}}>{fmt(grand)}</Text>
+            <Text style={{color:t.text,fontSize:14,fontFamily: 'ManropeBold',flex:1}}>Our Internal Cost</Text>
+            <Text style={{color:t.accent,fontSize:15,fontFamily: 'ManropeExtraBold'}}>{fmt(grand)}</Text>
           </View>
           {pf(ev.quotedAmount)>0&&(
             <View style={[s.grandRow,{borderBottomWidth:0,paddingTop:10}]}>
-              <Text style={{color:t.text,fontSize:14,fontWeight:'700',flex:1}}>Profit / Margin</Text>
-              <Text style={{color:pf(ev.quotedAmount)>=grand?'#27ae60':'#e74c3c',fontSize:16,fontWeight:'800'}}>
+              <Text style={{color:t.text,fontSize:14,fontFamily: 'ManropeBold',flex:1}}>Profit / Margin</Text>
+              <Text style={{color:pf(ev.quotedAmount)>=grand?'#27ae60':'#e74c3c',fontSize:16,fontFamily: 'ManropeExtraBold'}}>
                 {fmt(pf(ev.quotedAmount)-grand)}
               </Text>
             </View>
@@ -682,12 +683,12 @@ function Dashboard({events,onAdd,onView,onEdit,onDelete,onPrint,isDark}:{
       <View style={[s.strip,{backgroundColor:t.accent}]}>
         <View style={s.stripItem}>
           <Text style={{color:'#ffffff99',fontSize:11}}>Total Events</Text>
-          <Text style={{color:'#fff',fontSize:20,fontWeight:'800'}}>{events.length}</Text>
+          <Text style={{color:'#fff',fontSize:20,fontFamily: 'ManropeExtraBold'}}>{events.length}</Text>
         </View>
         <View style={[s.stripDiv,{backgroundColor:'#ffffff30'}]}/>
         <View style={s.stripItem}>
           <Text style={{color:'#ffffff99',fontSize:11}}>Total Revenue</Text>
-          <Text style={{color:'#fff',fontSize:16,fontWeight:'800'}}>{fmt(totalRev)}</Text>
+          <Text style={{color:'#fff',fontSize:16,fontFamily: 'ManropeExtraBold'}}>{fmt(totalRev)}</Text>
         </View>
       </View>
 
@@ -705,7 +706,7 @@ function Dashboard({events,onAdd,onView,onEdit,onDelete,onPrint,isDark}:{
           {['All',...EVENT_TYPES].map(et=>(
             <TouchableOpacity key={et} style={[s.fChip,{backgroundColor:typeF===et?t.accent:'transparent',borderColor:typeF===et?t.accent:t.border}]}
               onPress={()=>setTypeF(et)}>
-              <Text style={{color:typeF===et?'#fff':t.sub,fontSize:11,fontWeight:'600'}}>{et}</Text>
+              <Text style={{color:typeF===et?'#fff':t.sub,fontSize:11,fontFamily: 'ManropeSemiBold'}}>{et}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -839,10 +840,10 @@ export default function GroupsScreen() {
                 <Text>{isDark?'☀️':'🌙'}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[s.iconBtn2,{backgroundColor:t.accent+'18',borderColor:t.accent+'40'}]} onPress={()=>setShowManageItems(true)}>
-                <Text style={{color:t.accent,fontSize:13,fontWeight:'700'}}>⚙</Text>
+                <Text style={{color:t.accent,fontSize:13,fontFamily: 'ManropeBold'}}>⚙</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[s.addEvtBtn,{backgroundColor:t.accent}]} onPress={openNew}>
-                <Text style={{color:'#fff',fontWeight:'800',fontSize:13}}>+ New Event</Text>
+                <Text style={{color:'#fff',fontFamily: 'ManropeExtraBold',fontSize:13}}>+ New Event</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -871,16 +872,16 @@ export default function GroupsScreen() {
 const s=StyleSheet.create({
   safe:         {flex:1},
   header:       {flexDirection:'row',alignItems:'center',paddingHorizontal:18,paddingVertical:14,borderBottomWidth:1},
-  headerTitle:  {fontSize:22,fontWeight:'800',letterSpacing:-0.3},
+  headerTitle:  {fontSize:22,fontFamily: 'ManropeExtraBold',letterSpacing:-0.6},
   addEvtBtn:    {paddingHorizontal:16,paddingVertical:9,borderRadius:20},
   iconBtn2:     {width:40,height:40,borderRadius:20,borderWidth:1,alignItems:'center',justifyContent:'center'},
   strip:        {flexDirection:'row',paddingVertical:16,paddingHorizontal:18},
   stripItem:    {flex:1,alignItems:'center'},
   stripDiv:     {width:1,marginVertical:4},
-  searchBox:    {padding:12,borderRadius:14,borderWidth:1,fontSize:14},
+  searchBox:    {padding:12,borderRadius:14,borderWidth:1,fontFamily: 'Manrope', fontSize:14},
   fChip:        {paddingHorizontal:14,paddingVertical:7,borderRadius:22,borderWidth:1,marginRight:8},
   eCard:        {borderRadius:18,borderWidth:1,marginBottom:16,overflow:'hidden',shadowColor:'#000',shadowOffset:{width:0,height:2},shadowOpacity:0.06,shadowRadius:10,elevation:3},
-  eCardThumb:   {width:'100%',height:160,backgroundColor:'#1a1a2e'},
+  eCardThumb:   {width:'100%',height:160,backgroundColor:'#12283E'},
   eCardBadge:   {position:'absolute',top:10,right:10,paddingHorizontal:10,paddingVertical:4,borderRadius:10,borderWidth:1},
   cardBtn:      {paddingVertical:9,borderRadius:12,borderWidth:1,alignItems:'center'},
   detailBar:    {flexDirection:'row',alignItems:'center',padding:14,borderBottomWidth:1},
@@ -892,7 +893,7 @@ const s=StyleSheet.create({
   secBlock:     {borderRadius:16,borderWidth:1,marginBottom:14,overflow:'hidden',shadowColor:'#000',shadowOffset:{width:0,height:1},shadowOpacity:0.04,shadowRadius:6,elevation:1},
   secHeader:    {flexDirection:'row',alignItems:'center',padding:14,borderBottomWidth:1,gap:10},
   secNum:       {width:28,height:28,borderRadius:10,alignItems:'center',justifyContent:'center'},
-  secHeadInput: {flex:1,fontSize:15,fontWeight:'700',paddingVertical:0},
+  secHeadInput: {flex:1,fontSize:15,fontFamily: 'ManropeBold',paddingVertical:0},
   itemRow:      {borderRadius:12,borderWidth:1,padding:12,marginBottom:10},
   addItemBtn:   {borderWidth:1.5,borderRadius:12,padding:12,alignItems:'center',marginVertical:8},
   secTotals:    {borderRadius:12,borderWidth:1,padding:14,marginTop:6},
@@ -900,25 +901,25 @@ const s=StyleSheet.create({
   grandPanel:   {margin:16,borderRadius:16,borderWidth:2,padding:18,marginTop:6},
   grandRow:     {flexDirection:'row',justifyContent:'space-between',paddingVertical:8,borderBottomWidth:1},
   quotedBox:    {borderRadius:14,borderWidth:1.5,padding:14,marginBottom:14},
-  quotedInput:  {paddingHorizontal:14,paddingVertical:12,borderRadius:10,borderWidth:1.5,fontSize:18,fontWeight:'700'},
+  quotedInput:  {paddingHorizontal:14,paddingVertical:12,borderRadius:10,borderWidth:1.5,fontSize:18,fontFamily: 'ManropeBold'},
   overlay:      {flex:1,backgroundColor:'rgba(0,0,0,0.55)',justifyContent:'flex-end'},
-  sheet:        {borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},
-  sheetTitle:   {fontSize:20,fontWeight:'800',letterSpacing:-0.3},
-  label:        {fontSize:12,fontWeight:'600',marginBottom:6,letterSpacing:0.2},
+  sheet:        { width: '100%', maxWidth: 720, alignSelf: 'center', borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},
+  sheetTitle:   {fontSize:20,fontFamily: 'ManropeExtraBold',letterSpacing:-0.3},
+  label:        {fontSize:12,fontFamily: 'ManropeSemiBold',marginBottom:6,letterSpacing:0.2},
   trigger:      {flexDirection:'row',alignItems:'center',paddingHorizontal:14,paddingVertical:12,borderRadius:12,borderWidth:1,marginBottom:0},
   selPanel:     {margin:20,borderRadius:16,borderWidth:1,padding:14},
   selSearch:    {padding:11,borderRadius:10,borderWidth:1,marginBottom:10},
   selOpt:       {padding:13,borderRadius:8},
-  inp:          {paddingHorizontal:14,paddingVertical:12,borderRadius:12,borderWidth:1,marginBottom:12,fontSize:14},
-  miniInp:      {padding:10,borderRadius:10,borderWidth:1,fontSize:13,height:40},
-  inlineInp:    {padding:8,borderRadius:10,borderWidth:1,fontSize:13,minWidth:72,textAlign:'right'},
+  inp:          {paddingHorizontal:14,paddingVertical:12,borderRadius:12,borderWidth:1,marginBottom:12,fontFamily: 'Manrope', fontSize:14},
+  miniInp:      {padding:10,borderRadius:10,borderWidth:1,fontFamily: 'Manrope', fontSize:13,height:40},
+  inlineInp:    {padding:8,borderRadius:10,borderWidth:1,fontFamily: 'Manrope', fontSize:13,minWidth:72,textAlign:'right'},
   thumb:        {width:82,height:82,borderRadius:12},
   thumbDel:     {position:'absolute',top:3,right:3,width:20,height:20,borderRadius:10,backgroundColor:'#EF4444',alignItems:'center',justifyContent:'center'},
   thumbAdd:     {width:82,height:82,borderRadius:12,borderWidth:2,borderStyle:'dashed',alignItems:'center',justifyContent:'center'},
-  saveBtn:      {padding:15,borderRadius:14,alignItems:'center'},
-  saveTxt:      {color:'#fff',fontWeight:'700',fontSize:15},
+  saveBtn:      {padding:15,borderRadius:11,alignItems:'center'},
+  saveTxt:      {color:'#fff',fontFamily: 'ManropeBold',fontSize:15},
   carWrap:      {borderRadius:14,borderWidth:1,overflow:'hidden',marginBottom:8,position:'relative'},
-  carMain:      {width:'100%',height:220,backgroundColor:'#1a1a2e'},
+  carMain:      {width:'100%',height:220,backgroundColor:'#12283E'},
   carEmpty:     {height:110,borderRadius:14,borderWidth:2,borderStyle:'dashed',alignItems:'center',justifyContent:'center',marginBottom:14},
   carDel:       {position:'absolute',top:10,right:10,width:34,height:34,borderRadius:17,backgroundColor:'rgba(239,68,68,0.85)',alignItems:'center',justifyContent:'center'},
   carCounter:   {position:'absolute',top:10,left:10,backgroundColor:'rgba(0,0,0,0.6)',paddingHorizontal:10,paddingVertical:4,borderRadius:12},
@@ -926,5 +927,5 @@ const s=StyleSheet.create({
   carArrow:     {position:'absolute',top:0,bottom:0,width:38,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(0,0,0,0.2)'},
   carDots:      {position:'absolute',bottom:12,left:0,right:0,flexDirection:'row',justifyContent:'center',alignItems:'center',gap:5},
   carDot:       {height:6,borderRadius:3,backgroundColor:'#fff'},
-  carThumb:     {width:54,height:54,borderRadius:10,backgroundColor:'#1a1a2e'},
+  carThumb:     {width:54,height:54,borderRadius:10,backgroundColor:'#12283E'},
 });

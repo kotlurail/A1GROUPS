@@ -1,6 +1,7 @@
+import Modal from '../../lib/TabModal';
 import {
   View, Text, TouchableOpacity, StyleSheet, ActivityIndicator,
-  ScrollView, Image, Linking, Share, Alert, Modal, Platform, useColorScheme,
+  ScrollView, Image, Linking, Share, Alert, Platform, useColorScheme,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useState } from 'react';
@@ -22,7 +23,7 @@ const VENUES = [
     mapsUrl: 'https://maps.app.goo.gl/qBvUYRBtpzbkBmxN7',
     images: [] as string[],
     videoUrl: 'https://1drv.ms/v/c/9b2b22907ae55508/IQBYNvXK3bNZR5WluC4bh8-8AZr0snYi-DMb_bAge2y4kk0?e=VWrnAq&download=1',
-    color: '#7B61FF',
+    color: '#08756F',
   },
   {
     id: 'grand',
@@ -278,7 +279,7 @@ function VenueCard({
       {/* Action buttons */}
       <View style={vc.actions}>
         <TouchableOpacity
-          style={[vc.btn, copied && { backgroundColor: '#27ae6018', borderColor: '#27ae6040' }, !copied && { backgroundColor: '#F7F5FF', borderColor: venue.color + '30' }]}
+          style={[vc.btn, copied && { backgroundColor: '#27ae6018', borderColor: '#27ae6040' }, !copied && { backgroundColor: '#F6F9FB', borderColor: venue.color + '30' }]}
           onPress={copyAddress}
         >
           <Text style={[vc.btnTxt, { color: copied ? '#27ae60' : venue.color }]}>
@@ -286,7 +287,7 @@ function VenueCard({
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={[vc.btn, { backgroundColor: '#F7F5FF', borderColor: venue.color + '30' }]} onPress={openMaps}>
+        <TouchableOpacity style={[vc.btn, { backgroundColor: '#F6F9FB', borderColor: venue.color + '30' }]} onPress={openMaps}>
           <Text style={[vc.btnTxt, { color: venue.color }]}>🗺️ Maps</Text>
         </TouchableOpacity>
 
@@ -360,7 +361,7 @@ function VenueCard({
             onError={() => setVideoError(true)}
           />
         ) : (
-          <View style={[vc.videoPlaceholder, { borderColor: venue.color + '30', backgroundColor: isDark ? '#1a1a2e' : '#F7F5FF' }]}>
+          <View style={[vc.videoPlaceholder, { borderColor: venue.color + '30', backgroundColor: isDark ? '#12283E' : '#F6F9FB' }]}>
             <Text style={{ fontSize: 30 }}>🎥</Text>
             <Text style={[vc.videoPlaceholderTxt, { color: sub }]}>
               {venue.videoUrl && videoError ? 'Could not load video' : 'No video URL set yet'}
@@ -388,10 +389,10 @@ export default function SettingsScreen() {
   const { logout } = useAuth();
   const [loggingOut, setLoggingOut] = useState(false);
   const isDark = useColorScheme() === 'dark';
-  const bg   = isDark ? '#12102B' : '#EEF0FF';
-  const card = isDark ? '#1E1B3A' : '#FFFFFF';
-  const text = isDark ? '#F0EDFF' : '#1A1A2E';
-  const sub  = isDark ? '#9B98C0' : '#6E6E8D';
+  const bg   = isDark ? '#0B1929' : '#F1F5F7';
+  const card = isDark ? '#14283B' : '#FFFFFF';
+  const text = isDark ? '#F1FAFC' : '#12283E';
+  const sub  = isDark ? '#AEC3D3' : '#566B7D';
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -422,7 +423,7 @@ export default function SettingsScreen() {
           <Text style={[sc.sectionLabel, { color: sub }]}>SESSION</Text>
           <View style={sc.infoRow}>
             <Text style={[sc.infoLabel, { color: text }]}>PIN expires after</Text>
-            <Text style={[sc.infoValue, { color: '#7B61FF' }]}>24 hours</Text>
+            <Text style={[sc.infoValue, { color: '#08756F' }]}>24 hours</Text>
           </View>
         </View>
 
@@ -441,7 +442,7 @@ export default function SettingsScreen() {
           disabled={loggingOut}
           activeOpacity={0.85}
         >
-          {loggingOut ? <ActivityIndicator color="#FF4D4D" size="small" /> : <Text style={sc.logoutIcon}>🚪</Text>}
+          {loggingOut ? <ActivityIndicator color="#C13650" size="small" /> : <Text style={sc.logoutIcon}>🚪</Text>}
           <Text style={sc.logoutText}>{loggingOut ? 'Logging out…' : 'Logout'}</Text>
         </TouchableOpacity>
 
@@ -454,20 +455,20 @@ export default function SettingsScreen() {
 // ─── Share sheet styles ────────────────────────────────────────────────────────
 const ss = StyleSheet.create({
   overlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet:       { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 32 },
+  sheet:       { width: '100%', maxWidth: 720, alignSelf: 'center',  borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 32 },
   handle:      { width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(0,0,0,0.15)', alignSelf: 'center', marginBottom: 14 },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', paddingBottom: 14, borderBottomWidth: 1, marginBottom: 12 },
-  sheetTitle:  { flex: 1, fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
+  sheetTitle:  { flex: 1, fontSize: 16, fontFamily: 'ManropeExtraBold', letterSpacing: -0.2 },
   closeBtn:    { padding: 4 },
   option:      { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 14, borderWidth: 1, padding: 13, marginBottom: 9 },
   optIcon:     { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   optEmoji:    { fontSize: 20 },
-  optTitle:    { fontSize: 14, fontWeight: '700', marginBottom: 2 },
-  optSub:      { fontSize: 11 },
-  optArrow:    { fontSize: 16, fontWeight: '800' },
+  optTitle:    { fontSize: 14, fontFamily: 'ManropeBold', marginBottom: 2 },
+  optSub:      { fontFamily: 'Manrope', fontSize: 11 },
+  optArrow:    { fontSize: 16, fontFamily: 'ManropeExtraBold' },
   emptyRow:    { borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', padding: 12, marginBottom: 9, alignItems: 'center' },
-  emptyTxt:    { fontSize: 12 },
-  busyNote:    { textAlign: 'center', fontSize: 12, marginTop: 4, fontStyle: 'italic' },
+  emptyTxt:    { fontFamily: 'Manrope', fontSize: 12 },
+  busyNote:    { textAlign: 'center', fontFamily: 'Manrope', fontSize: 12, marginTop: 4, fontStyle: 'italic' },
 });
 
 // ─── Venue card styles ─────────────────────────────────────────────────────────
@@ -475,58 +476,58 @@ const vc = StyleSheet.create({
   card:         { borderRadius: 14, borderWidth: 1.5, marginBottom: 14, overflow: 'hidden' },
   header:       { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   emoji:        { fontSize: 22 },
-  name:         { fontSize: 15, fontWeight: '800', letterSpacing: -0.2 },
+  name:         { fontSize: 15, fontFamily: 'ManropeExtraBold', letterSpacing: -0.2 },
   addrBlock:    { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 },
   contactRow:   { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
-  contactNum:   { fontSize: 14, fontWeight: '600', letterSpacing: 0.2 },
+  contactNum:   { fontSize: 14, fontFamily: 'ManropeSemiBold', letterSpacing: 0.2 },
   contactBadge: { borderRadius: 8, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 4 },
-  contactBadgeTxt: { fontSize: 11, fontWeight: '700' },
-  addrLabel:    { fontSize: 10, fontWeight: '700', letterSpacing: 0.8, marginBottom: 6 },
-  addrText:     { fontSize: 14, lineHeight: 21, fontWeight: '500' },
+  contactBadgeTxt: { fontSize: 11, fontFamily: 'ManropeBold' },
+  addrLabel:    { fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.8, marginBottom: 6 },
+  addrText:     { fontSize: 14, lineHeight: 21, fontFamily: 'ManropeSemiBold' },
   actions:      { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingBottom: 12 },
   btn:          { flex: 1, borderRadius: 10, borderWidth: 1, paddingVertical: 9, alignItems: 'center' },
-  btnTxt:       { fontSize: 12, fontWeight: '700' },
+  btnTxt:       { fontSize: 12, fontFamily: 'ManropeBold' },
   qrToggle:     { marginHorizontal: 14, marginBottom: 10, borderRadius: 10, borderWidth: 1, paddingVertical: 9, alignItems: 'center' },
-  qrToggleTxt:  { fontSize: 12, fontWeight: '700' },
+  qrToggleTxt:  { fontSize: 12, fontFamily: 'ManropeBold' },
   qrWrap:       { alignItems: 'center', paddingBottom: 14 },
   qrImg:        { width: 180, height: 180, borderRadius: 10 },
-  qrHint:       { fontSize: 11, marginTop: 6, fontStyle: 'italic' },
+  qrHint:       { fontFamily: 'Manrope', fontSize: 11, marginTop: 6, fontStyle: 'italic' },
   imgSection:   { paddingHorizontal: 14, paddingBottom: 10 },
-  imgLabel:     { fontSize: 10, fontWeight: '700', letterSpacing: 0.8, marginBottom: 8 },
+  imgLabel:     { fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.8, marginBottom: 8 },
   imgWrap:      { marginRight: 10, position: 'relative' },
   imgThumb:     { width: 110, height: 80, borderRadius: 10 },
   imgShareBtn:  { position: 'absolute', top: 5, right: 5, borderRadius: 7, paddingHorizontal: 6, paddingVertical: 3 },
   noMediaRow:   { marginHorizontal: 14, marginBottom: 10, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', padding: 10, alignItems: 'center' },
-  noMediaTxt:   { fontSize: 11 },
+  noMediaTxt:   { fontFamily: 'Manrope', fontSize: 11 },
   videoWrap:    { paddingHorizontal: 14, paddingBottom: 14 },
-  videoLabel:   { fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
+  videoLabel:   { fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.8 },
   videoShareBtn:{ borderRadius: 8, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5 },
-  videoShareTxt:{ fontSize: 11, fontWeight: '700' },
+  videoShareTxt:{ fontSize: 11, fontFamily: 'ManropeBold' },
   video:        { width: '100%', height: 200, borderRadius: 10, backgroundColor: '#000' },
   videoPlaceholder:    { height: 100, borderRadius: 10, borderWidth: 1.5, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  videoPlaceholderTxt: { fontSize: 12, fontWeight: '500' },
-  videoPlaceholderHint:{ fontSize: 10 },
+  videoPlaceholderTxt: { fontSize: 12, fontFamily: 'ManropeSemiBold' },
+  videoPlaceholderHint:{ fontFamily: 'Manrope', fontSize: 10 },
 });
 
 // ─── Screen styles ─────────────────────────────────────────────────────────────
 const sc = StyleSheet.create({
   container:         { flex: 1 },
-  header:            { paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(123,97,255,0.12)' },
-  headerTitle:       { fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  header:            { paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: 'rgba(8,117,111,0.12)' },
+  headerTitle:       { fontSize: 22, fontFamily: 'ManropeExtraBold', letterSpacing: -0.4 },
   body:              { padding: 16, gap: 12, paddingBottom: 40 },
-  card:              { borderRadius: 16, padding: 16, shadowColor: '#7B61FF', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 3 },
+  card:              { borderRadius: 16, padding: 16, shadowColor: '#102B43', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 3 },
   appRow:            { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  logoBox:           { width: 52, height: 52, borderRadius: 14, backgroundColor: '#7B61FF', alignItems: 'center', justifyContent: 'center' },
-  logoText:          { fontSize: 20, fontWeight: '800', color: '#fff', letterSpacing: 1 },
-  appName:           { fontSize: 17, fontWeight: '700' },
-  appSub:            { fontSize: 13, marginTop: 2 },
-  sectionLabel:      { fontSize: 11, fontWeight: '700', letterSpacing: 0.8, marginBottom: 10 },
+  logoBox:           { width: 52, height: 52, borderRadius: 14, backgroundColor: '#08756F', alignItems: 'center', justifyContent: 'center' },
+  logoText:          { fontSize: 20, fontFamily: 'ManropeExtraBold', color: '#fff', letterSpacing: 1 },
+  appName:           { fontSize: 17, fontFamily: 'ManropeBold' },
+  appSub:            { fontFamily: 'Manrope', fontSize: 13, marginTop: 2 },
+  sectionLabel:      { fontSize: 11, fontFamily: 'ManropeBold', letterSpacing: 0.8, marginBottom: 10 },
   infoRow:           { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  infoLabel:         { fontSize: 14, fontWeight: '500' },
-  infoValue:         { fontSize: 14, fontWeight: '700' },
-  logoutBtn:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: 'rgba(255,77,77,0.1)', borderWidth: 1, borderColor: 'rgba(255,77,77,0.3)', borderRadius: 16, paddingVertical: 16, marginTop: 8 },
+  infoLabel:         { fontSize: 14, fontFamily: 'ManropeSemiBold' },
+  infoValue:         { fontSize: 14, fontFamily: 'ManropeBold' },
+  logoutBtn:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: 'rgba(193,54,80,0.1)', borderWidth: 1, borderColor: 'rgba(193,54,80,0.3)', borderRadius: 16, paddingVertical: 16, marginTop: 8 },
   logoutBtnDisabled: { opacity: 0.6 },
   logoutIcon:        { fontSize: 20 },
-  logoutText:        { fontSize: 16, fontWeight: '700', color: '#FF4D4D' },
-  hint:              { fontSize: 12, textAlign: 'center', marginTop: 4 },
+  logoutText:        { fontSize: 16, fontFamily: 'ManropeBold', color: '#C13650' },
+  hint:              { fontFamily: 'Manrope', fontSize: 12, textAlign: 'center', marginTop: 4 },
 });

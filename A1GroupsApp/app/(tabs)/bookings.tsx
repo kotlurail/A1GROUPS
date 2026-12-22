@@ -2828,7 +2828,10 @@ export default function BookingsScreen() {
     return d.getFullYear() === year && d.getMonth() === month;
   });
 
+  const bookingTotalAmount    = filtered.reduce((s, b) => s + totalCost(b), 0);
   const totalAmountReceived   = filtered.reduce((s, b) => s + totalAdvancePaid(b), 0);
+  const bookingExpenses       = filtered.reduce((s, b) => s + totalExpenses(b), 0);
+  const bookingNetProfit      = filtered.reduce((s, b) => s + netEarned(b), 0);
   const totalPendingToCollect = filtered
     .filter(b => b.status !== 'paid' && b.status !== 'cancelled')
     .reduce((s, b) => s + effectiveBalance(b), 0);
@@ -2876,11 +2879,15 @@ export default function BookingsScreen() {
 
         {/* Summary */}
         <View style={styles.summary}>
-          <View style={styles.summaryItem}>
+          <View style={[styles.summaryItem, { width: '100%' }]}>
+            <Text style={styles.summaryNum}>{fmtMoney(bookingTotalAmount)}</Text>
+            <Text style={styles.summaryLabel}>Total Amount</Text>
+          </View>
+          <View style={[styles.summaryItem, styles.summaryItemBottom]}>
             <Text style={styles.summaryNum}>{filtered.length}</Text>
             <Text style={styles.summaryLabel}>Bookings</Text>
           </View>
-          <View style={[styles.summaryItem, styles.summaryItemRight]}>
+          <View style={[styles.summaryItem, styles.summaryItemRight, styles.summaryItemBottom]}>
             <Text style={styles.summaryNum}>{fmtMoney(totalAmountReceived)}</Text>
             <Text style={styles.summaryLabel}>Amount Received</Text>
           </View>
@@ -2891,6 +2898,14 @@ export default function BookingsScreen() {
           <View style={[styles.summaryItem, styles.summaryItemRight, styles.summaryItemBottom]}>
             <Text style={styles.summaryNum}>{fmtMoney(totalAdvanceGiven)}</Text>
             <Text style={styles.summaryLabel}>Advance Given</Text>
+          </View>
+          <View style={[styles.summaryItem, styles.summaryItemBottom]}>
+            <Text style={styles.summaryNum}>{fmtMoney(bookingExpenses)}</Text>
+            <Text style={styles.summaryLabel}>Total Expenses</Text>
+          </View>
+          <View style={[styles.summaryItem, styles.summaryItemRight, styles.summaryItemBottom]}>
+            <Text style={styles.summaryNum}>{fmtMoney(bookingNetProfit)}</Text>
+            <Text style={styles.summaryLabel}>Net Profit</Text>
           </View>
         </View>
 

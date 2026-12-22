@@ -13,6 +13,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -396,6 +397,8 @@ function YearOverview({
 function BookingCard({ booking, onPress }: { booking: Booking; onPress: () => void }) {
   const ec      = elecCharge(booking);
   const tc      = totalCost(booking);
+  const profit  = netEarned(booking);
+  const compact = useWindowDimensions().width < 520;
   const balance = effectiveBalance(booking);
   const paidPct = tc > 0 ? Math.min(100, Math.round(((tc - balance) / tc) * 100)) : 0;
   const [phoneCopied, setPhoneCopied] = useState(false);
@@ -480,17 +483,21 @@ function BookingCard({ booking, onPress }: { booking: Booking; onPress: () => vo
       ) : null}
 
       <View style={card.finance}>
-        <View style={card.finItem}>
-          <Text style={card.finLabel}>Total</Text>
+        <View style={[card.finItem, compact && card.finCompact]}>
+          <Text style={card.finLabel}>Total Amount</Text>
           <Text style={card.finValue}>{fmtMoney(tc)}</Text>
         </View>
-        <View style={card.finItem}>
-          <Text style={card.finLabel}>{booking.status === 'paid' ? 'Total Paid' : 'Advance'}</Text>
+        <View style={[card.finItem, compact && card.finCompact]}>
+          <Text style={card.finLabel}>Paid</Text>
           <Text style={[card.finValue, { color: '#27ae60' }]}>{fmtMoney(totalAdvancePaid(booking))}</Text>
         </View>
-        <View style={card.finItem}>
-          <Text style={card.finLabel}>Balance</Text>
-          <Text style={[card.finValue, { color: balance > 0 ? '#e74c3c' : '#27ae60' }]}>{fmtMoney(balance)}</Text>
+        <View style={[card.finItem, compact && card.finCompact]}>
+          <Text style={card.finLabel}>Total Expenses</Text>
+          <Text style={[card.finValue, { color: '#B33636' }]}>{fmtMoney(totalExpenses(booking))}</Text>
+        </View>
+        <View style={[card.finItem, compact && card.finCompact]}>
+          <Text style={card.finLabel}>Net Profit</Text>
+          <Text style={[card.finValue, { color: profit < 0 ? '#B33636' : '#08756F' }]}>{fmtMoney(profit)}</Text>
         </View>
       </View>
 
@@ -1228,9 +1235,12 @@ function DecorDetailSheet({ decor: init, initialMode = 'view', onClose, onSaved 
 function BookingDetailModal({
   booking: init, onClose, onUpdate,
 }: {
-  booking: Booking; onClose: () => void; onUpdate: (b: Booking) => Promise<void>;
+  booking: Booking; onClose: () => void; onUpdate: (b: Booking, field?: 'comments') => Promise<void>;
 }) {
   const [booking, setBooking] = useState<Booking>(init);
+  const [commentDraft, setCommentDraft] = useState(init.comments);
+  const [savingComment, setSavingComment] = useState(false);
+  const [commentMessage, setCommentMessage] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const insets = useSafeAreaInsets();
 
@@ -1357,6 +1367,24 @@ function BookingDetailModal({
   // ── Edit save ──
   const [savingEdit, setSavingEdit] = useState(false);
 
+  async function saveComments() {
+    const comments = commentDraft.trim();
+    if (savingComment || comments === booking.comments) return;
+    setSavingComment(true);
+    setCommentMessage('');
+    try {
+      await onUpdate({ ...booking, comments }, 'comments');
+      setBooking(previous => ({ ...previous, comments }));
+      setEditForm(previous => ({ ...previous, comments }));
+      setCommentDraft(comments);
+      setCommentMessage('Saved');
+    } catch {
+      setCommentMessage('Could not save. Please try again.');
+    } finally {
+      setSavingComment(false);
+    }
+  }
+
   async function saveEdits() {
     if (!editForm.client.trim())    return Alert.alert('Required', 'Enter client name.');
     if (!editForm.phone.trim())     return Alert.alert('Required', 'Enter phone number.');
@@ -1382,6 +1410,8 @@ function BookingDetailModal({
     try {
       await onUpdate(updated);
       setBooking(updated);
+      setCommentDraft(updated.comments);
+      setCommentMessage('');
       setIsEditing(false);
     } catch (e: any) {
       Alert.alert('Save error', e.message);
@@ -1701,6 +1731,27 @@ function BookingDetailModal({
               <View style={det.detRow}><Text style={det.detLabel}>Guests</Text><Text style={det.detVal}>{booking.guestCount}</Text></View>
               <View style={det.detRow}><Text style={det.detLabel}>Date</Text><Text style={det.detVal}>{booking.date}</Text></View>
               <View style={det.detRow}><Text style={det.detLabel}>Slot</Text><Text style={det.detVal}>{booking.slot === 'morning' ? '🌅 Morning' : '🌆 Evening'}</Text></View>
+              <View style={det.divider} />
+              <Text style={det.inputLabel}>Comments / Notes</Text>
+              <TextInput
+                accessibilityLabel="Booking comments"
+                style={[det.input, { minHeight: 88, textAlignVertical: 'top', paddingTop: 12 }]}
+                multiline
+                editable={!savingComment}
+                placeholder="Add a note about this booking…"
+                placeholderTextColor="#607487"
+                value={commentDraft}
+                onChangeText={value => { setCommentDraft(value); setCommentMessage(''); }}
+              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                <Text accessibilityLiveRegion="polite" style={{ flex: 1, color: commentMessage === 'Saved' ? '#08756F' : '#B33636' }}>{commentMessage}</Text>
+                <TouchableOpacity accessibilityRole="button" onPress={saveComments}
+                  disabled={savingComment || commentDraft.trim() === booking.comments}
+                  style={{ backgroundColor: '#08756F', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 12,
+                    opacity: savingComment || commentDraft.trim() === booking.comments ? 0.5 : 1 }}>
+                  <Text style={{ color: '#fff', fontFamily: 'ManropeBold' }}>{savingComment ? 'Saving…' : 'Save Comments'}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* ── Status Actions ── */}
@@ -2437,14 +2488,6 @@ function BookingDetailModal({
               )}
             </View>
 
-            {/* ── Comments ── */}
-            {!!booking.comments && (
-              <View style={det.sectionCard}>
-                <Text style={det.sectionTitle}>Notes & Comments</Text>
-                <Text style={{ fontSize: 14, color: '#444', lineHeight: 21, fontStyle: 'italic' }}>"{booking.comments}"</Text>
-              </View>
-            )}
-
             <TouchableOpacity style={det.closeBtn} onPress={onClose}>
               <Text style={det.closeTxt}>Close</Text>
             </TouchableOpacity>
@@ -2751,8 +2794,8 @@ export default function BookingsScreen() {
     setBookings(prev => [...prev, normalizeBooking(data)]);
   }
 
-  async function handleUpdateBooking(updated: Booking): Promise<void> {
-    const data = await bookingsApi.update(updated.id, toBookingPayload(updated));
+  async function handleUpdateBooking(updated: Booking, field?: 'comments'): Promise<void> {
+    const data = await bookingsApi.update(updated.id, field === 'comments' ? { comments: updated.comments } : toBookingPayload(updated));
     const normalized = normalizeBooking(data);
     setBookings(prev => prev.map(b => b.id === updated.id ? normalized : b));
     setSelectedBooking(prev => prev?.id === updated.id ? normalized : prev);
@@ -3018,8 +3061,9 @@ const card = StyleSheet.create({
   acTag:     { fontSize: 11, color: '#2563EB', marginBottom: 4, fontFamily: 'ManropeSemiBold' },
   decorTag:   { fontSize: 11, color: '#7C3AED', marginBottom: 4, fontFamily: 'ManropeSemiBold' },
   benefitTag: { fontSize: 11, color: '#10B981', marginBottom: 8, fontFamily: 'ManropeSemiBold' },
-  finance:   { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10, marginTop: 6 },
-  finItem:   { alignItems: 'center' },
+  finance:   { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, marginBottom: 10, marginTop: 6 },
+  finItem:   { alignItems: 'center', width: '25%' },
+  finCompact:{ width: '50%' },
   finLabel:  { fontSize: 11, color: '#607487', marginBottom: 3, fontFamily: 'ManropeSemiBold' },
   finValue:  { fontSize: 14, fontFamily: 'ManropeBold', color: '#12283E' },
   barBg:     { height: 5, backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 3, marginBottom: 4 },

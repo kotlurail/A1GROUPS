@@ -1,10 +1,11 @@
 import { localDate as todayStr, monthNames } from '../../lib/calendar';
 import { groupProjects, projectKey, projectName, projectRows } from '../../lib/projects';
 import Modal from '../../lib/TabModal';
+import { useLiveLoad } from '../../lib/useLiveLoad';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
-  BackHandler, View, Text, ScrollView, TouchableOpacity, TextInput,
+  AppState, BackHandler, View, Text, ScrollView, TouchableOpacity, TextInput,
   StyleSheet, Platform, Alert, Dimensions, KeyboardAvoidingView, StatusBar,
   ActivityIndicator,
 } from 'react-native';
@@ -12,7 +13,7 @@ import { useColorScheme } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { transactionsApi, accountsApi, bookingsApi, FeedItem, BookingDoc } from '../../lib/api';
+import { transactionsApi, accountsApi, FeedItem } from '../../lib/api';
 import { documentDirectory, getInfoAsync, readAsStringAsync, writeAsStringAsync } from 'expo-file-system/legacy';
 
 const SHEET_MAX_H = Dimensions.get('window').height * 0.88;
@@ -69,10 +70,6 @@ function PeriodPicker({ date, monthly, onChange, isDark }: {
   );
 }
 
-// Use event date for grouping/filtering; fall back to transaction date
-const evDate = (item: { eventDate?: string; date: string }) => item.eventDate || item.date;
-
-// ─── Types ────────────────────────────────────────────────────────────────────
 type TxType   = 'income' | 'expense';
 type TxStatus = 'completed' | 'pending' | 'cancelled';
 type Period   = 'Daily' | 'Weekly' | 'Monthly' | 'Yearly' | 'All Time';
@@ -81,6 +78,7 @@ type SortKey  = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc' | 'venue
 
 interface Transaction {
   project?: string;
+  createdAt?: string;
   id: string;
   type: TxType;
   venue: string;
@@ -137,11 +135,10 @@ function applyRepayment(person: DebtPerson, paise: number, entryId?: string): De
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const VENUES          = ['A1 Function Hall', 'A1 Grand', 'A1 Events & Decors','Family','Others','Credit'];
+const VENUES          = ['A1 Function Hall', 'A1 Grand', 'Outside', 'A1 Events & Decors','Family','Others','Credit'];
 const INCOME_TYPES    = ['Hall Booking', 'Decoration Booking', 'Advance Payment', 'Full Payment', 'Catering Income', 'Other Income'];
 const EXPENSE_TYPES   = ['Monthly Rent', 'Current Bill', 'Salaries', 'Daily Expenses', 'Investments','Renovation','Materials','Labour', 'Maintenance', 'Decoration Expenses', 'Marketing', 'Fuel Charges', 'Other Expenses','Medicines','Food','Travel'];
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card'];
-const PERIODS: Period[]   = ['Daily', 'Weekly', 'Monthly', 'Yearly', 'All Time'];
 const STATUS_OPTIONS  = ['completed', 'pending', 'cancelled'];
 const SORT_OPTIONS: { key: SortKey; label: string; icon: string; group: string }[] = [
   { key: 'date-desc',      label: 'Newest First',     icon: '🕐', group: 'Date'     },
@@ -175,6 +172,32 @@ function isInPeriod(date: string, period: Period, ref: string): boolean {
   if (period === 'Monthly') return d.getFullYear() === r.getFullYear() && d.getMonth() === r.getMonth();
   if (period === 'Yearly')  return d.getFullYear() === r.getFullYear();
   return true;
+}
+
+function summarize(rows: (Transaction | FeedItem)[]) {
+  let bookingAdvances = 0;
+  let income = 0, expenses = 0, pendingIn = 0, pendingOut = 0, projects = 0, staff = 0;
+  for (const row of rows) {
+    const amount = Math.round(row.amount * 100);
+    if (row.status === 'pending') {
+      if (row.type === 'income') pendingIn += amount;
+      else pendingOut += amount;
+    } else if (row.status === 'completed') {
+      if (row.type === 'income') {
+        income += amount;
+        if ('source' in row && row.source === 'Bookings' && row.category === 'Booking Advance') {
+          bookingAdvances += amount;
+        }
+      }
+      else {
+        expenses += amount;
+        if ('source' in row && row.source === 'Employees') staff += amount;
+        if ('project' in row && projectName(row.project)) projects += amount;
+      }
+    }
+  }
+  return { income: income / 100, bookingAdvances: bookingAdvances / 100, expenses: expenses / 100, net: (income - expenses) / 100,
+    pendingIn: pendingIn / 100, pendingOut: pendingOut / 100, projects: projects / 100, staff: staff / 100 };
 }
 
 const emptyForm = (): TxForm => ({
@@ -566,9 +589,9 @@ function FeedRow({ item, isDark }: { item: FeedItem; isDark: boolean }) {
         {!!item.reference && <Text style={{ color: t.border }}> • </Text>}
         {!!item.venue && <Text style={{ color: t.sub, fontSize: 11 }} numberOfLines={1}>{item.venue}</Text>}
         {!!item.venue && <Text style={{ color: t.border }}> • </Text>}
-        <Text style={{ color: t.sub, fontSize: 11 }}>📅 {item.eventDate || item.date} {item.time}</Text>
+        <Text style={{ color: t.sub, fontSize: 11 }}>📅 {item.date} {item.time}</Text>
         {item.eventDate && item.eventDate !== item.date && (
-          <Text style={{ color: t.sub, fontSize: 10 }}> (paid {item.date})</Text>
+          <Text style={{ color: t.sub, fontSize: 10 }}> (event {item.eventDate})</Text>
         )}
         <View style={{ flex: 1 }} />
         <View style={[s.txStatus, { backgroundColor: (sc[item.status] ?? '#888') + '20' }]}>
@@ -657,7 +680,7 @@ function SnapRow({ label, sub, inc, exp, net, highlight, isDark }: {
       borderRadius: highlight ? 10 : 0,
       marginHorizontal: highlight ? -4 : 0, paddingHorizontal: highlight ? 4 : 0,
     }}>
-      <View style={{ flex: 2.5 }}>
+      <View style={{ flex: 0.75 }}>
         <Text style={{ color: highlight ? '#08756F' : t.text, fontSize: 12, fontWeight: highlight ? '800' : '600' }}>{label}</Text>
         <Text style={{ color: t.sub, fontSize: 10, marginTop: 1 }}>{sub}</Text>
       </View>
@@ -671,39 +694,6 @@ function SnapRow({ label, sub, inc, exp, net, highlight, isDark }: {
 }
 
 // ─── ProgRow ──────────────────────────────────────────────────────────────────
-function ProgRow({ item, t, srcColors }: { item: FeedItem; t: typeof light; srcColors: Record<string,string> }) {
-  const srcColor = srcColors[item.source] ?? '#888';
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: t.border + '80' }}>
-      <View style={{ flex: 1 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-          <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5, backgroundColor: srcColor + '20' }}>
-            <Text style={{ color: srcColor, fontSize: 9, fontFamily: 'ManropeBold' }}>{item.source.toUpperCase()}</Text>
-          </View>
-          <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeSemiBold', flex: 1 }} numberOfLines={1}>
-            {item.reference || item.note || item.category}
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Text style={{ color: t.sub, fontSize: 11 }}>📅 {evDate(item)}</Text>
-          {!!item.venue && <Text style={{ color: t.sub, fontSize: 11 }}>🏛 {item.venue}</Text>}
-        </View>
-        {!!item.note && item.note !== item.reference && (
-          <Text style={{ color: t.sub, fontSize: 11, marginTop: 1 }} numberOfLines={1}>{item.note}</Text>
-        )}
-      </View>
-      <Text style={{ color: '#27ae60', fontSize: 14, fontFamily: 'ManropeExtraBold', marginLeft: 10 }}>{fmt(item.amount)}</Text>
-    </View>
-  );
-}
-
-// ─── Booking-level helpers for Yearly Overview ────────────────────────────────
-const bkRev   = (b: BookingDoc) => b.payments.reduce((s, p) => s + p.amount, 0);
-const bkExp   = (b: BookingDoc) => b.expenses.reduce((s, e) => s + e.amount, 0);
-const bkDecor = (b: BookingDoc) => b.decorCost ?? 0;
-const bkNet   = (b: BookingDoc) => bkRev(b) - bkExp(b);
-
-// ─── DebtTab ──────────────────────────────────────────────────────────────────
 function EntryRepayment({ entry, isDark, onSave }: {
   entry: DebtEntry; isDark: boolean; onSave: (paise: number) => void;
 }) {
@@ -1063,7 +1053,10 @@ export default function AccountsScreen() {
   const [isDark, setIsDark] = useState(scheme === 'dark');
   const t = isDark ? dark : light;
   const router = useRouter();
-  const { action } = useLocalSearchParams<{ action?: string }>();
+  const { action, paymentDate, payingVenue, employeeName, accountBooking } = useLocalSearchParams<{
+    accountBooking?: string;
+    action?: string; paymentDate?: string; payingVenue?: string; employeeName?: string;
+  }>();
 
   const [activeTab, setActiveTab] = useState<'accounts' | 'projects' | 'debt' | 'loans'>('accounts');
   const [debtors,   setDebtors]   = useState<DebtPerson[]>([]);
@@ -1086,7 +1079,7 @@ export default function AccountsScreen() {
   const selectedProject = projects.find(p => p.key === expandedProject);
   const visibleProjects = selectedProject ? [selectedProject] : projects.filter(p => (p.name + ' ' + p.venue).toLowerCase().includes(projectSearch.trim().toLowerCase()));
   const [loading, setLoading]   = useState(true);
-  const [period, setPeriod]     = useState<Period>('All Time');
+  const [period, setPeriod]     = useState<Period>('Yearly');
   const [venue, setVenue]       = useState('All Venues');
   const [typeF, setTypeF]       = useState<TxFilter>('All');
   const [search, setSearch]     = useState('');
@@ -1099,48 +1092,47 @@ export default function AccountsScreen() {
   const [showSort, setShowSort] = useState(false);
 
   // ── Activity Feed ──────────────────────────────────────────────────────────
-  type ViewMode = 'manual' | 'feed';
-  const [viewMode, setViewMode]         = useState<ViewMode>('manual');
+
   const [feedItems, setFeedItems]       = useState<FeedItem[]>([]);
-  const [feedLoading, setFeedLoading]   = useState(false);
   const [feedSource, setFeedSource]     = useState<string>('All');
-  const [feedSearch, setFeedSearch]     = useState('');
+  const [bookingFilter, setBookingFilter] = useState('');
+  const [byEvent, setByEvent] = useState(false);
+  const accountDate = useCallback((tx: Transaction | FeedItem) =>
+    byEvent && 'source' in tx && tx.source === 'Bookings' ? tx.eventDate || tx.date : tx.date, [byEvent]);
   const [refDate,    setRefDate]        = useState(todayStr()); // which month/year is selected
 
   // ── Yearly Financial Overview ────────────────────────────────────────────────
-  const [yYear,     setYYear]     = useState(new Date().getFullYear());
-  const [yVenue,    setYVenue]    = useState('All Venues');
-  const [venueBookings, setVenueBookings] = useState<BookingDoc[]>([]);
-  const yBookings = useMemo(() => venueBookings.filter(b => b.date.startsWith(yYear + '-')), [venueBookings, yYear]);
-  const [yLoading,  setYLoading]  = useState(false);
-  const [yExpanded, setYExpanded] = useState<Set<number>>(new Set());
 
-  // ── Overall Net Earnings (venue revenue minus ALL business expenses) ─────────
-  const [nePeriod,  setNePeriod]  = useState<'Monthly' | 'Yearly'>('Monthly');
-  const [neRefDate, setNeRefDate] = useState(todayStr());
-
-  const loadTxs = useCallback(async () => {
+  const [grouped, setGrouped] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  useFocusEffect(useCallback(() => {
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') setRefresh(n => n + 1);
+    });
+    return () => subscription.remove();
+  }, []));
+  const loadAccounts = useCallback(async (current: () => boolean) => {
+    setSyncing(true);
     try {
-      const data = await transactionsApi.getAll();
-      setTxs(data.map(d => ({ ...d, id: d._id })));
-    } catch (e: any) {
-      Alert.alert('Error', 'Could not load transactions: ' + e.message);
+      const [manual, activity] = await Promise.all([
+        transactionsApi.getAll(),
+        accountsApi.getFeed({ source: 'Bookings,Decors,Employees,Rentals' }),
+      ]);
+      if (!current()) return;
+      setTxs(manual.map(tx => ({ ...tx, id: tx._id })));
+      setFeedItems(activity.filter(tx => tx.source !== 'Manual'));
+      setLoadError(false);
+    } catch {
+      if (current()) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (current()) {
+        setLoading(false);
+        setSyncing(false);
+      }
     }
-  }, []);
-
-  const loadFeed = useCallback(async () => {
-    setFeedLoading(true);
-    try {
-      const data = await accountsApi.getFeed();
-      setFeedItems(data);
-    } catch (e: any) {
-      Alert.alert('Error', 'Could not load activity feed: ' + e.message);
-    } finally {
-      setFeedLoading(false);
-    }
-  }, []);
+  }, [refresh]);
 
   // Load debt/loans from local storage once on mount
   useEffect(() => {
@@ -1148,7 +1140,6 @@ export default function AccountsScreen() {
     loadPersons('a1_loans').then(setLenders);
   }, []);
 
-  // Refresh on every tab focus — feed drives the dashboard, txs drives the manual edit list
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== 'android' || activeTab === 'accounts') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -1159,128 +1150,69 @@ export default function AccountsScreen() {
     return () => back.remove();
   }, [activeTab, selectedProject]));
 
-  useFocusEffect(useCallback(() => { loadTxs(); loadFeed(); }, [loadTxs, loadFeed]));
+  useLiveLoad('transactions bookings decors employees rentals', loadAccounts);
 
-  useEffect(() => setYExpanded(new Set()), [yYear, yVenue]);
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    setYLoading(true);
-    bookingsApi.getAll(yVenue === 'All Venues' ? {} : { venue: yVenue })
-      .then(all => { if (active) setVenueBookings(all); })
-      .catch(() => { if (active) setVenueBookings([]); })
-      .finally(() => { if (active) setYLoading(false); });
-    return () => { active = false; };
-  }, [yVenue]));
-
-  function toggleMonth(mi: number) {
-    setYExpanded(prev => {
-      const next = new Set(prev);
-      next.has(mi) ? next.delete(mi) : next.add(mi);
-      return next;
-    });
-  }
-
-  // Staff payments are sourced from the feed and managed in Staff.
-  const transactions = useMemo<(Transaction | FeedItem)[]>(() => [
-    ...txs,
-    ...feedItems.filter(item => item.source === 'Employees'),
-  ], [txs, feedItems]);
+  const transactions = useMemo<(Transaction | FeedItem)[]>(() => [...txs, ...feedItems], [txs, feedItems]);
+  const venueOptions = useMemo(() => [...new Set(['All Venues', ...VENUES, ...transactions.map(v => v.venue || 'Unassigned')])], [transactions]);
   const filtered = useMemo(() => transactions.filter(tx => {
-    const pOk = isInPeriod(tx.date, period, refDate);
-    const vOk = venue === 'All Venues' || tx.venue === venue;
-    const tOk = typeF === 'All' || (typeF === 'Income' ? tx.type === 'income' : tx.type === 'expense');
-    const sOk = !search || [tx.category, tx.venue, ...('source' in tx ? [tx.reference, tx.note] : [tx.comments, tx.project ?? ''])].some(f => f.toLowerCase().includes(search.toLowerCase()));
-    return pOk && vOk && tOk && sOk;
-  }), [transactions, period, refDate, venue, typeF, search]);
+    const source = 'source' in tx ? tx.source : projectName(tx.project) ? 'Projects' : 'Manual';
+    if (bookingFilter && (!('source' in tx) || tx.bookingId !== bookingFilter)) return false;
+    if (!isInPeriod(accountDate(tx), period, refDate)) return false;
+    if (venue !== 'All Venues' && (tx.venue || 'Unassigned') !== venue) return false;
+    if (typeF !== 'All' && tx.type !== typeF.toLowerCase()) return false;
+    if (feedSource !== 'All' && source !== feedSource) return false;
+    const fields = [tx.category, tx.venue, tx.paymentMethod, source, tx.status,
+      ...('source' in tx ? [tx.reference, tx.note] : [tx.comments, tx.project])];
+    return fields.some(value => (value || '').toLowerCase().includes(search.trim().toLowerCase()));
+  }), [transactions, period, refDate, venue, typeF, feedSource, search, bookingFilter, accountDate]);
 
-  const ML_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-
-  // ── Overall Net Earnings — Venue Revenue minus OTHER business expenses ──────
-  // Uses event date (evDate) everywhere, the same basis as Yearly Financial
-  // Overview, so figures here always line up with that section — no discrepancy.
-  // Booking Expenses and Decor Expenses (internal cost) are deliberately
-  // excluded — those are already accounted for elsewhere and must not be
-  // double-deducted here. Only true "other" overheads count: employees,
-  // rent/power/maintenance (manual), and rentals.
-  const neLabel = nePeriod === 'Monthly'
-    ? `${ML_FULL[parseDate(neRefDate).getMonth()]} ${parseDate(neRefDate).getFullYear()}`
-    : `Year ${parseDate(neRefDate).getFullYear()}`;
-
-  const neSum = (source: string, tp: TxType) =>
-    feedItems
-      .filter(x => x.source === source && x.type === tp && isInPeriod(evDate(x), nePeriod, neRefDate))
-      .reduce((a, x) => a + x.amount, 0);
-
-  const neVenueRevenue   = neSum('Bookings',  'income');
-  const neBookingExpense = neSum('Bookings',  'expense');
-  const neVenueNetProfit = neVenueRevenue - neBookingExpense;   // matches Yearly Financial Overview's Net Profit exactly
-
-  const neManualIncome   = neSum('Manual',    'income');   // e.g. Catering Income, Other Income — entered manually, not tied to a booking
-  const neTotalRevenue   = neVenueNetProfit + neManualIncome;   // base = Venue NET PROFIT, not raw revenue
-
-  const neEmployeeExpense= neSum('Employees', 'expense');
-  const neManualExpense  = neSum('Manual',    'expense');
-  const neRentalExpense  = neSum('Rentals',   'expense');
-  const neOtherExpenses  = neEmployeeExpense + neManualExpense + neRentalExpense;
-
-  // Overall Net Earnings = Venue Net Profit + Other Income − Other Business Expenses
-  // (Booking expense is already netted into Venue Net Profit, not deducted again;
-  //  Decor expense is intentionally excluded entirely)
-  const neNetEarnings    = neTotalRevenue - neOtherExpenses;
-
-  // Manual expense breakdown by category (Rent, Power Bill, Maintenance, etc.)
-  const neManualCats = useMemo(() => {
-    const items = feedItems.filter(x => x.source === 'Manual' && x.type === 'expense' && isInPeriod(evDate(x), nePeriod, neRefDate));
-    const cats  = [...new Set(items.map(x => x.category))];
-    return cats
-      .map(c => ({ c, a: items.filter(x => x.category === c).reduce((s, x) => s + x.amount, 0) }))
-      .sort((a, b) => b.a - a.a);
-  }, [feedItems, nePeriod, neRefDate]);
-  const maxNeManualCat = Math.max(...neManualCats.map(c => c.a), 1);
-
-  // Manual income breakdown by category (Catering Income, Other Income, etc.)
-  const neManualIncomeCats = useMemo(() => {
-    const items = feedItems.filter(x => x.source === 'Manual' && x.type === 'income' && isInPeriod(evDate(x), nePeriod, neRefDate));
-    const cats  = [...new Set(items.map(x => x.category))];
-    return cats
-      .map(c => ({ c, a: items.filter(x => x.category === c).reduce((s, x) => s + x.amount, 0) }))
-      .sort((a, b) => b.a - a.a);
-  }, [feedItems, nePeriod, neRefDate]);
-  const maxNeManualIncomeCat = Math.max(...neManualIncomeCats.map(c => c.a), 1);
-
-  // Yearly overview — per-month breakdown of fetched yBookings
-  const monthData = useMemo(() =>
-    Array.from({ length: 12 }, (_, mi) => {
-      const mBooks = yBookings.filter(b => parseDate(b.date).getMonth() === mi);
-      return {
-        mi,
-        label:    ML_FULL[mi],
-        bookings: mBooks,
-        count:    mBooks.length,
-        revenue:  mBooks.reduce((s, b) => s + bkRev(b),   0),
-        expenses: mBooks.reduce((s, b) => s + bkExp(b),   0),
-        net:      mBooks.reduce((s, b) => s + bkNet(b),   0),
-      };
-    })
-  , [yBookings]);
-
-  const yTotal = useMemo(() => ({
-    count:    yBookings.length,
-    revenue:  yBookings.reduce((s, b) => s + bkRev(b), 0),
-    expenses: yBookings.reduce((s, b) => s + bkExp(b), 0),
-    net:      yBookings.reduce((s, b) => s + bkNet(b), 0),
-  }), [yBookings]);
+  const totals = useMemo(() => summarize(filtered), [filtered]);
+  const bookingTotals = useMemo(() => summarize(filtered.filter(tx =>
+    'source' in tx && tx.source === 'Bookings')), [filtered]);
+  const monthly = useMemo(() => monthNames.map((name, index) => {
+    const rows = filtered.filter(tx => parseDate(accountDate(tx)).getMonth() === index);
+    return { name, count: rows.length, ...summarize(rows) };
+  }), [filtered, accountDate]);
+  const periodLabel = period === 'All Time' ? period :
+    (period === 'Monthly' ? monthNames[parseDate(refDate).getMonth()] + ' ' : '') + refDate.slice(0, 4);
+  const accent = isDark ? '#62E4CD' : '#08756F';
 
   useEffect(() => {
+    if (action === 'bookingActivity' && accountBooking) {
+      setActiveTab('accounts');
+      setBookingFilter(accountBooking);
+      setFeedSource('Bookings');
+      setVenue('All Venues');
+      setTypeF('All');
+      setSearch('');
+      setPeriod('All Time');
+      setSortKey('date-desc');
+      setByEvent(false);
+      router.setParams({ action: undefined, accountBooking: undefined });
+      return;
+    }
+    if (action === 'staffPayment' && paymentDate) {
+      setBookingFilter('');
+      setActiveTab('accounts');
+      setPeriod('Monthly');
+      setRefDate(paymentDate);
+      setVenue(payingVenue || 'All Venues');
+      setTypeF('Expense');
+      setFeedSource('Employees');
+      setSearch(employeeName || '');
+      setSortKey('date-desc');
+      router.setParams({ action: undefined, paymentDate: undefined, payingVenue: undefined, employeeName: undefined });
+      return;
+    }
     if (action !== 'addExpense') return;
     router.setParams({ action: undefined });
     setActiveTab('accounts');
-    setViewMode('manual');
+
     setForm({ ...emptyForm(), type: 'expense', category: EXPENSE_TYPES[0] });
     setIsEdit(false);
     setEditTx(null);
     setShowAdd(true);
-  }, [action, router]);
+  }, [action, paymentDate, payingVenue, employeeName, accountBooking, router]);
 
   function addProjectExpense(venue = VENUES[0], project = '') {
     setForm({ ...emptyForm(), type: 'expense', venue, project, category: 'Renovation' });
@@ -1289,7 +1221,7 @@ export default function AccountsScreen() {
     setShowAdd(true);
   }
 
-  function openAdd() { setForm(emptyForm()); setIsEdit(false); setEditTx(null); setShowAdd(true); }
+  function openAdd() { setForm({ ...emptyForm(), venue: VENUES.includes(venue) ? venue : VENUES[0] }); setIsEdit(false); setEditTx(null); setShowAdd(true); }
   function openEdit(tx: Transaction) { setForm({ ...tx, amount: String(tx.amount) }); setIsEdit(true); setEditTx(tx); setShowAdd(true); }
 
   async function handleSave() {
@@ -1329,7 +1261,6 @@ export default function AccountsScreen() {
         setExpandedProject(projectKey(form.venue, project));
       }
       setShowAdd(false); setEditTx(null);
-      void loadFeed();
     } catch (e: any) {
       if (Platform.OS === 'web') window.alert(e.message);
       else Alert.alert('Error', e.message);
@@ -1341,7 +1272,6 @@ export default function AccountsScreen() {
       try {
         await transactionsApi.remove(id);
         setTxs(prev => prev.filter(x => x.id !== id));
-        void loadFeed();
       } catch (e: any) {
         Alert.alert('Error', e.message);
       }
@@ -1369,7 +1299,10 @@ export default function AccountsScreen() {
 
   const sorted = useMemo(() => {
     const arr = [...filtered];
-    const stamp = (tx: typeof arr[number]) => tx.date + ('time' in tx ? tx.time || '' : '');
+    const stamp = (tx: typeof arr[number]) => {
+      const time = 'source' in tx ? tx.time : tx.createdAt ? new Date(tx.createdAt).toTimeString().slice(0, 8) : '';
+      return accountDate(tx) + tx.date + (time || '00:00');
+    };
     switch (sortKey) {
       case 'date-desc':    return arr.sort((a, b) => stamp(b).localeCompare(stamp(a)));
       case 'date-asc':     return arr.sort((a, b) => stamp(a).localeCompare(stamp(b)));
@@ -1382,9 +1315,23 @@ export default function AccountsScreen() {
       case 'status':       return arr.sort((a, b) => a.status.localeCompare(b.status));
       default:             return arr.sort((a, b) => b.date.localeCompare(a.date));
     }
-  }, [filtered, sortKey]);
+  }, [filtered, sortKey, accountDate]);
 
-  const transactionRows = useMemo(() => projectRows(sorted, tx => 'source' in tx ? undefined : tx.project), [sorted]);
+  const transactionRows = useMemo(() => projectRows(sorted, tx => !grouped || 'source' in tx ? undefined : tx.project), [sorted, grouped]);
+
+  function chips(options: string[], value: string, select: (value: string) => void) {
+    return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+        {options.map(option => (
+          <TouchableOpacity key={option} accessibilityRole="button" accessibilityState={{ selected: value === option }}
+            onPress={() => select(option)}
+            style={{ paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: option === value ? '#08756F' : t.bg }}>
+            <Text style={{ fontFamily: 'ManropeBold', fontSize: 12, color: option === value ? '#fff' : t.text }}>{option}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+    );
+  }
 
   function projectSummary(p: Pick<typeof projects[number], 'key' | 'venue' | 'name' | 'paid' | 'pending'> & { entries: readonly unknown[] }) {
     return (
@@ -1526,7 +1473,7 @@ export default function AccountsScreen() {
             tabType={activeTab as 'debt' | 'loans'}
           />
         </ScrollView>
-      ) : loading || feedLoading ? (
+      ) : loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ fontSize: 36, marginBottom: 12 }}>💰</Text>
           <Text style={{ color: t.sub, fontSize: 15 }}>Loading financial data…</Text>
@@ -1534,402 +1481,115 @@ export default function AccountsScreen() {
       ) : (
       <ScrollView contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
 
-        {/* ── YEARLY FINANCIAL OVERVIEW ──────────────────────────────────── */}
-        <Text style={[s.sectionTitle, { color: t.text }]}>Yearly Financial Overview</Text>
-
-        {/* Year + Venue selectors */}
+        {loadError && <TouchableOpacity onPress={() => setRefresh(n => n + 1)} style={[s.chartCard, { borderColor: '#cf5448' }]}>
+          <Text style={{ color: t.text }}>Could not sync Accounts. Totals may be out of date. Tap to retry.</Text>
+        </TouchableOpacity>}
         <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.6, marginBottom: 8 }}>SELECT YEAR</Text>
-          <YearPicker year={yYear} onChange={setYYear} isDark={isDark} />
-          <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', letterSpacing: 0.6, marginBottom: 8 }}>VENUE FILTER</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {['All Venues', ...VENUES].map(v => {
-              const active = yVenue === v;
-              return (
-                <TouchableOpacity key={v}
-                  style={[s.venueChip, { backgroundColor: active ? '#08756F20' : 'transparent', borderColor: active ? '#08756F' : t.border, marginRight: 6 }]}
-                  onPress={() => setYVenue(v)}>
-                  <Text style={{ color: active ? '#08756F' : t.sub, fontSize: 11, fontWeight: active ? '700' : '400' }}>{v}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <Text style={{ color: t.text, fontFamily: 'ManropeExtraBold', fontSize: 17 }}>{periodLabel}</Text>
+            <TouchableOpacity disabled={syncing} onPress={() => setRefresh(n => n + 1)}>
+              <Text style={{ color: accent, fontFamily: 'ManropeBold' }}>{syncing ? 'Syncing…' : 'Refresh'}</Text>
+            </TouchableOpacity>
+          </View>
+          {chips(['Yearly', 'Monthly', 'All Time'], period, value => setPeriod(value as Period))}
+          {period !== 'All Time' && <PeriodPicker date={refDate} monthly={period === 'Monthly'} onChange={setRefDate} isDark={isDark} />}
+          <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 6 }}>VENUE / ACCOUNT</Text>
+          {venueOptions.length <= 10 ? chips(venueOptions, venue, setVenue) :
+            <SelectField label="Filter by venue" value={venue} options={venueOptions} onChange={setVenue} isDark={isDark} />}
+          <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 6 }}>SOURCE</Text>
+          {chips(['All', 'Bookings', 'Decors', 'Employees', 'Rentals', 'Projects', 'Manual'], feedSource, value => {
+            setBookingFilter('');
+            setFeedSource(value);
+          })}
+          {!!bookingFilter && (
+            <TouchableOpacity onPress={() => setBookingFilter('')} style={{ paddingBottom: 12 }}>
+              <Text style={{ color: accent, fontFamily: 'ManropeBold' }}>
+                {feedItems.find(item => item.bookingId === bookingFilter)?.reference || 'Selected booking'} · Show all bookings
+              </Text>
+            </TouchableOpacity>
+          )}
+          {(feedSource === 'All' || feedSource === 'Bookings') && period !== 'All Time' && <>
+            <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 6 }}>BOOKING PAYMENTS BY</Text>
+            {chips(['Payment date', 'Event date'], byEvent ? 'Event date' : 'Payment date', v => setByEvent(v === 'Event date'))}
+          </>}
+          {chips(['All', 'Income', 'Expense'], typeF, value => setTypeF(value as TxFilter))}
+          <TextInput style={[s.searchBox, { backgroundColor: t.bg, borderColor: t.border, color: t.text }]}
+            value={search} onChangeText={setSearch} placeholder="Search customer, category or project" placeholderTextColor={t.sub} />
+        </View>
+        <View style={[s.chartCard, { backgroundColor: '#08756F', borderColor: '#08756F', gap: 10 }]}>
+          <Text style={{ color: '#D2F4F1', fontFamily: 'ManropeBold' }}>Net income · {periodLabel} · {venue}</Text>
+          <Text style={{ color: '#fff', fontFamily: 'ManropeExtraBold', fontSize: 27 }}>{fmt(totals.net)}</Text>
+          <View style={{ flexDirection: 'row', borderTopColor: '#ffffff44', borderTopWidth: 1, paddingTop: 12 }}>
+            {(['income', 'expenses'] as const).map(key => (
+              <View key={key} style={{ flex: 1 }}>
+                <Text style={{ color: '#D2F4F1', fontSize: 12 }}>{key === 'income' ? 'Total income' : 'Total expenses'}</Text>
+                <Text style={{ color: '#fff', fontFamily: 'ManropeExtraBold', fontSize: 17 }}>{fmt(totals[key])}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={{ color: '#fff', fontSize: 12 }}>Staff payments included {fmt(totals.staff)}</Text>
+          <Text style={{ color: '#fff', fontSize: 12 }}>Project expenses included {fmt(totals.projects)}</Text>
+          <Text style={{ color: '#D2F4F1', fontSize: 12 }}>Pending income {fmt(totals.pendingIn)} · Pending expenses {fmt(totals.pendingOut)}</Text>
+          <Text style={{ color: '#D2F4F1', fontSize: 11 }}>Totals include completed transactions only.</Text>
         </View>
 
-        {/* Year summary banner */}
-        {!yLoading && (
-          <View style={[s.chartCard, { backgroundColor: '#08756F', borderColor: '#08756F', paddingVertical: 18 }]}>
-            <Text style={{ color: 'rgba(255,255,255,0.75)', fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 10 }}>
-              {yYear}  ·  {yVenue !== 'All Venues' ? yVenue : 'All Venues'}
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 0 }}>
-              {[
-                { label: 'BOOKINGS',   val: String(yTotal.count)       },
-                { label: 'REVENUE',    val: fmt(yTotal.revenue)         },
-                { label: 'EXPENSES',   val: fmt(yTotal.expenses)        },
-                { label: 'NET PROFIT', val: fmt(yTotal.net)             },
-              ].map((item, i) => (
-                <View key={i} style={{ flex: 1, alignItems: 'center', borderLeftWidth: i > 0 ? 1 : 0, borderLeftColor: 'rgba(255,255,255,0.2)' }}>
-                  <Text style={{ color: 'rgba(255,255,255,0.65)', fontSize: 9, fontFamily: 'ManropeBold', marginBottom: 4 }}>{item.label}</Text>
-                  <Text style={{ color: '#fff', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>{item.val}</Text>
-                </View>
+        {(feedSource === 'All' || feedSource === 'Bookings') && (
+          <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border, gap: 8 }]}>
+            <Text style={{ color: t.text, fontFamily: 'ManropeExtraBold' }}>Bookings · {periodLabel}</Text>
+            {([['Revenue received', bookingTotals.income], ['Advances included', bookingTotals.bookingAdvances],
+              ['Booking expenses', bookingTotals.expenses],
+              ['Net income', bookingTotals.net], ['Pending to collect', bookingTotals.pendingIn]] as const).map(([label, value]) => (
+              <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={{ color: t.sub }}>{label}</Text>
+                <Text style={{ color: label === 'Booking expenses' || value < 0 ? '#dc4949' : accent, fontFamily: 'ManropeBold' }}>{fmt(value)}</Text>
+              </View>
+            ))}
+            <Text style={{ color: t.sub, fontSize: 11 }}>Expenses and pending balances use the event date. Pending balances are excluded from net income.</Text>
+          </View>
+        )}
+        {period === 'Yearly' && (
+          <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
+            <Text style={{ color: t.text, fontFamily: 'ManropeExtraBold', marginBottom: 12 }}>Monthly breakdown · {periodLabel}</Text>
+            <View style={{ flexDirection: 'row' }}>
+              {['Month', 'Income', 'Expenses', 'Net'].map((label, i) => (
+                <Text key={label} style={{ flex: i ? 1 : 0.75, textAlign: i ? 'right' : 'left', fontSize: 11, fontFamily: 'ManropeBold', color: t.sub }}>{label}</Text>
               ))}
             </View>
+            {monthly.map((m, index) => (
+              <TouchableOpacity key={m.name} accessibilityRole="button" onPress={() => {
+                setRefDate(refDate.slice(0, 4) + '-' + String(index + 1).padStart(2, '0') + '-01');
+                setPeriod('Monthly');
+              }}>
+                <SnapRow label={m.name} sub={m.count + (m.count === 1 ? ' entry' : ' entries')}
+                  inc={m.income} exp={m.expenses} net={m.net} isDark={isDark} />
+              </TouchableOpacity>
+            ))}
           </View>
         )}
-
-        {/* Monthly accordion rows */}
-        {yLoading ? (
-          <View style={{ alignItems: 'center', paddingVertical: 32 }}>
-            <ActivityIndicator color="#08756F" size="large" />
-            <Text style={{ color: t.sub, marginTop: 12, fontSize: 13 }}>Loading {yYear} data…</Text>
-          </View>
-        ) : monthData.map(m => {
-          const isOpen = yExpanded.has(m.mi);
-          const hasData = m.count > 0;
-          return (
-            <View key={m.mi} style={[s.chartCard, { backgroundColor: t.card, borderColor: hasData ? t.border : t.border + '60', padding: 0, overflow: 'hidden', marginBottom: 8 }]}>
-
-              {/* ── Accordion header ─────────────────────────────── */}
-              <TouchableOpacity
-                style={{ padding: 14 }}
-                onPress={() => hasData && toggleMonth(m.mi)}
-                activeOpacity={hasData ? 0.7 : 1}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  {/* Month colour dot */}
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: hasData ? '#08756F' : t.sub, marginRight: 10 }} />
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: hasData ? t.text : t.sub, fontSize: 14, fontWeight: hasData ? '700' : '500', marginBottom: 5 }}>
-                      {m.label} {yYear}
-                    </Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                      <Text style={{ color: t.sub, fontSize: 11 }}>
-                        <Text style={{ color: t.text, fontFamily: 'ManropeBold' }}>{m.count}</Text> bookings
-                      </Text>
-                      <Text style={{ color: '#27ae60', fontSize: 11, fontFamily: 'ManropeSemiBold' }}>↑ {fmt(m.revenue)}</Text>
-                      <Text style={{ color: '#e74c3c', fontSize: 11, fontFamily: 'ManropeSemiBold' }}>↓ {fmt(m.expenses)}</Text>
-                      <Text style={{ color: m.net >= 0 ? '#08756F' : '#e74c3c', fontSize: 11, fontFamily: 'ManropeExtraBold' }}>
-                        Net {m.net >= 0 ? '+' : ''}{fmt(m.net)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {hasData ? (
-                    <Text style={{ color: '#08756F', fontSize: 16, marginLeft: 8 }}>{isOpen ? '▲' : '▼'}</Text>
-                  ) : (
-                    <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: t.border }}>
-                      <Text style={{ color: t.sub, fontSize: 10 }}>No bookings</Text>
-                    </View>
-                  )}
-                </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginHorizontal: 16, marginBottom: 12 }}>
+          <Text style={{ color: t.text, fontSize: 16, fontFamily: 'ManropeExtraBold', flexGrow: 1 }}>Transactions ({filtered.length})</Text>
+          <TouchableOpacity onPress={() => setGrouped(g => !g)}>
+            <Text style={{ color: accent, fontFamily: 'ManropeBold', fontSize: 12 }}>{grouped ? 'Show individual entries' : 'Group projects'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[s.sortBtn, { backgroundColor: t.card, borderColor: t.border }]} onPress={() => setShowSort(true)}>
+            <Text style={{ color: t.text, fontSize: 12 }}>Sort · {SORT_OPTIONS.find(o => o.key === sortKey)?.label}</Text>
+          </TouchableOpacity>
+        </View>
+        {!sorted.length && <Text style={{ color: t.sub, textAlign: 'center', padding: 24 }}>No matching transactions</Text>}
+        {transactionRows.map(row => {
+          if ('group' in row) return projectSummary(row.group);
+          const tx = row.item;
+          if ('source' in tx) {
+            const item = <FeedRow key={tx.id} item={tx} isDark={isDark} />;
+            return tx.bookingId ? (
+              <TouchableOpacity key={tx.id} onPress={() => router.push({ pathname: '/(tabs)/bookings', params: { bookingId: tx.bookingId } })}>
+                {item}
               </TouchableOpacity>
-
-              {/* ── Expanded booking details ──────────────────────── */}
-              {isOpen && (
-                <View style={{ borderTopWidth: 1, borderTopColor: t.border }}>
-
-                  {/* Column headers */}
-                  <View style={{ flexDirection: 'row', paddingHorizontal: 14, paddingVertical: 8, backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)' }}>
-                    <Text style={{ flex: 2.5, color: t.sub, fontSize: 9, fontFamily: 'ManropeBold', letterSpacing: 0.4 }}>CUSTOMER / EVENT</Text>
-                    <Text style={{ flex: 1, color: '#27ae60', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>REVENUE</Text>
-                    <Text style={{ flex: 1, color: '#e74c3c', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>EXPENSES</Text>
-                    <Text style={{ flex: 1, color: '#9b59b6', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>DECOR</Text>
-                    <Text style={{ flex: 1, color: '#08756F', fontSize: 9, fontFamily: 'ManropeBold', textAlign: 'right' }}>NET</Text>
-                  </View>
-
-                  {/* Booking rows */}
-                  {m.bookings
-                    .slice()
-                    .sort((a, b) => a.date.localeCompare(b.date))
-                    .map((b, bi) => {
-                      const rev   = bkRev(b);
-                      const xp    = bkExp(b);
-                      const decor = bkDecor(b);
-                      const net   = bkNet(b);
-                      return (
-                        <TouchableOpacity
-                          key={b._id}
-                          activeOpacity={0.65}
-                          onPress={() => router.push({ pathname: '/(tabs)/bookings', params: { bookingId: b._id } } as any)}
-                          style={{
-                            paddingHorizontal: 14, paddingVertical: 11,
-                            borderBottomWidth: 1, borderBottomColor: t.border,
-                            backgroundColor: bi % 2 === 1 ? (isDark ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.018)') : 'transparent',
-                          }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <View style={{ flex: 2.5 }}>
-                              <Text style={{ color: t.text, fontSize: 12, fontFamily: 'ManropeBold' }} numberOfLines={1}>
-                                {b.client || '—'}
-                              </Text>
-                              <Text style={{ color: t.sub, fontSize: 10, marginTop: 2 }}>
-                                📅 {b.date}  ·  {b.venue}
-                              </Text>
-                              {!!b.eventName && (
-                                <Text style={{ color: t.sub, fontSize: 10 }} numberOfLines={1}>{b.eventName}</Text>
-                              )}
-                            </View>
-                            <Text style={{ flex: 1, color: '#27ae60', fontSize: 12, fontFamily: 'ManropeBold', textAlign: 'right' }}>{fmt(rev)}</Text>
-                            <Text style={{ flex: 1, color: '#e74c3c', fontSize: 12, fontFamily: 'ManropeBold', textAlign: 'right' }}>{fmt(xp)}</Text>
-                            <Text style={{ flex: 1, color: decor > 0 ? '#9b59b6' : t.sub, fontSize: 12, fontFamily: 'ManropeBold', textAlign: 'right' }}>
-                              {decor > 0 ? fmt(decor) : '—'}
-                            </Text>
-                            <Text style={{ flex: 1, color: net >= 0 ? '#08756F' : '#e74c3c', fontSize: 12, fontFamily: 'ManropeExtraBold', textAlign: 'right' }}>
-                              {net >= 0 ? '+' : ''}{fmt(net)}
-                            </Text>
-                            <Text style={{ color: t.sub, fontSize: 13, marginLeft: 6 }}>›</Text>
-                          </View>
-                        </TouchableOpacity>
-                      );
-                    })}
-
-                  {/* Monthly totals footer */}
-                  <View style={{ paddingHorizontal: 14, paddingVertical: 14, backgroundColor: isDark ? 'rgba(108,99,255,0.12)' : 'rgba(108,99,255,0.07)' }}>
-                    <Text style={{ color: '#08756F', fontSize: 11, fontFamily: 'ManropeExtraBold', marginBottom: 10 }}>
-                      Monthly Totals — {m.label}
-                    </Text>
-                    <View style={{ flexDirection: 'row', gap: 0 }}>
-                      {[
-                        { label: 'REVENUE',    val: fmt(m.revenue),  color: '#27ae60' },
-                        { label: 'EXPENSES',   val: fmt(m.expenses), color: '#e74c3c' },
-                        { label: 'NET PROFIT', val: `${m.net >= 0 ? '+' : ''}${fmt(m.net)}`, color: m.net >= 0 ? '#08756F' : '#e74c3c' },
-                      ].map((item, i) => (
-                        <View key={i} style={{ flex: 1, alignItems: i === 0 ? 'flex-start' : i === 2 ? 'flex-end' : 'center' }}>
-                          <Text style={{ color: t.sub, fontSize: 9, fontFamily: 'ManropeBold', marginBottom: 3 }}>{item.label}</Text>
-                          <Text style={{ color: item.color, fontSize: 15, fontFamily: 'ManropeExtraBold' }}>{item.val}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  </View>
-                </View>
-              )}
-            </View>
-          );
+            ) : item;
+          }
+          return <TxRow key={tx.id} tx={tx} isDark={isDark} onView={() => setViewTx(tx)}
+            onEdit={() => openEdit(tx)} onDelete={() => handleDelete(tx.id)} onPrint={() => handlePrint(tx)} />;
         })}
-
-        {/* ── OVERALL NET EARNINGS ──────────────────────────────────────── */}
-        <Text style={[s.sectionTitle, { color: t.text }]}>Overall Net Earnings</Text>
-        <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={{ color: t.sub, fontSize: 11, marginBottom: 12, lineHeight: 16 }}>
-            Venue revenue minus all business expenses — employees, rent, power bills, maintenance, etc.
-            (manual or otherwise), filtered by the date each entry was made.
-          </Text>
-
-          {/* Period toggle */}
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
-            {(['Monthly', 'Yearly'] as const).map(p => {
-              const active = nePeriod === p;
-              return (
-                <TouchableOpacity key={p}
-                  style={[s.chip, { backgroundColor: active ? '#08756F' : t.bg, borderColor: active ? '#08756F' : t.border, flex: 1, alignItems: 'center', marginRight: 0 }]}
-                  onPress={() => { setNePeriod(p); }}>
-                  <Text style={{ color: active ? '#fff' : t.sub, fontWeight: active ? '700' : '500', fontSize: 13 }}>{p}</Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <PeriodPicker date={neRefDate} monthly={nePeriod === 'Monthly'} onChange={setNeRefDate} isDark={isDark} />
-
-          {/* Breakdown */}
-          <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingTop: 12 }}>
-            <Text style={{ color: t.sub, fontSize: 11, fontFamily: 'ManropeBold', marginBottom: 10, letterSpacing: 0.5 }}>{neLabel.toUpperCase()}</Text>
-
-            {/* Base — Venue NET PROFIT (already nets Booking Expenses) + manually entered income */}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 }}>
-              <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeSemiBold' }}>Venue Net Profit (Bookings)</Text>
-              <Text style={{ color: neVenueNetProfit >= 0 ? '#27ae60' : '#e74c3c', fontSize: 14, fontFamily: 'ManropeBold' }}>
-                {neVenueNetProfit >= 0 ? '+' : '-'}{fmt(Math.abs(neVenueNetProfit))}
-              </Text>
-            </View>
-            {neManualIncome > 0 && (
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 }}>
-                <Text style={{ color: t.sub, fontSize: 12 }}>Other Income (Manual entries)</Text>
-                <Text style={{ color: '#27ae60', fontSize: 13, fontFamily: 'ManropeSemiBold' }}>+{fmt(neManualIncome)}</Text>
-              </View>
-            )}
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12, paddingTop: 4 }}>
-              <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeBold' }}>Total Net Revenue</Text>
-              <Text style={{ color: neTotalRevenue >= 0 ? '#27ae60' : '#e74c3c', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>
-                {neTotalRevenue >= 0 ? '+' : '-'}{fmt(Math.abs(neTotalRevenue))}
-              </Text>
-            </View>
-
-            {/* Deduct ONLY other business overheads — not booking or decor expenses */}
-            <Text style={{ color: t.sub, fontSize: 10, fontFamily: 'ManropeBold', marginBottom: 8, letterSpacing: 0.5 }}>LESS: OTHER BUSINESS EXPENSES</Text>
-            {([
-              ['Employee Expenses', neEmployeeExpense],
-              ['Other Expenses (Rent, Power, Maintenance, etc.)', neManualExpense],
-              ...(neRentalExpense > 0 ? [['Rental Expenses', neRentalExpense] as [string, number]] : []),
-            ] as [string, number][]).map(([label, val]) => (
-              <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 7 }}>
-                <Text style={{ color: t.sub, fontSize: 12 }}>{label}</Text>
-                <Text style={{ color: '#e74c3c', fontSize: 13, fontFamily: 'ManropeSemiBold' }}>−{fmt(val)}</Text>
-              </View>
-            ))}
-
-            <View style={{ height: 1, backgroundColor: t.border, marginVertical: 10 }} />
-
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-              <Text style={{ color: t.text, fontSize: 13, fontFamily: 'ManropeBold' }}>Total Other Expenses</Text>
-              <Text style={{ color: '#e74c3c', fontSize: 14, fontFamily: 'ManropeExtraBold' }}>−{fmt(neOtherExpenses)}</Text>
-            </View>
-
-            <View style={{
-              flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-              marginTop: 10, paddingTop: 12, borderTopWidth: 2,
-              borderTopColor: neNetEarnings >= 0 ? '#6C63FF30' : '#e74c3c30',
-            }}>
-              <Text style={{ color: neNetEarnings >= 0 ? '#08756F' : '#e74c3c', fontSize: 15, fontFamily: 'ManropeExtraBold' }}>Overall Net Earnings</Text>
-              <Text style={{ color: neNetEarnings >= 0 ? '#08756F' : '#e74c3c', fontSize: 19, fontFamily: 'ManropeExtraBold' }}>
-                {neNetEarnings >= 0 ? '+' : '-'}{fmt(Math.abs(neNetEarnings))}
-              </Text>
-            </View>
-            <Text style={{ color: t.sub, fontSize: 9, marginTop: 8, fontStyle: 'italic' }}>
-              = Venue Net Profit (not Revenue) + Manual Income − Total Other Expenses (Decor expense excluded)
-            </Text>
-          </View>
-
-          {/* Manual income category breakdown */}
-          {neManualIncomeCats.length > 0 && (
-            <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.border }}>
-              <Text style={{ color: t.text, fontSize: 12, fontFamily: 'ManropeBold', marginBottom: 10 }}>Other Income — Breakdown</Text>
-              {neManualIncomeCats.map(c => <HBar key={c.c} label={c.c} value={c.a} max={maxNeManualIncomeCat} color="#27ae60" isDark={isDark} />)}
-            </View>
-          )}
-
-          {/* Manual expense category breakdown */}
-          {neManualCats.length > 0 && (
-            <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.border }}>
-              <Text style={{ color: t.text, fontSize: 12, fontFamily: 'ManropeBold', marginBottom: 10 }}>Other Expenses — Breakdown</Text>
-              {neManualCats.map(c => <HBar key={c.c} label={c.c} value={c.a} max={maxNeManualCat} color="#e74c3c" isDark={isDark} />)}
-            </View>
-          )}
-        </View>
-
-        {/* ── ACTIVITY ───────────────────────────────────────────────────── */}
-        <View style={{ flexDirection: 'row', paddingHorizontal: 16, marginTop: 4, marginBottom: 12, gap: 8 }}>
-          <TouchableOpacity style={[s.typeChip, { backgroundColor: viewMode === 'manual' ? '#08756F' : t.card, borderColor: viewMode === 'manual' ? '#08756F' : t.border }]}
-            onPress={() => setViewMode('manual')}>
-            <Text style={{ color: viewMode === 'manual' ? '#fff' : t.text, fontFamily: 'ManropeBold', fontSize: 13 }}>📋 Manual & Staff</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[s.typeChip, { backgroundColor: viewMode === 'feed' ? '#08756F' : t.card, borderColor: viewMode === 'feed' ? '#08756F' : t.border }]}
-            onPress={() => setViewMode('feed')}>
-            <Text style={{ color: viewMode === 'feed' ? '#fff' : t.text, fontFamily: 'ManropeBold', fontSize: 13 }}>🔄 All Activity</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={[s.chartCard, { backgroundColor: t.card, borderColor: t.border }]}>
-          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
-            {(['All Time', 'Monthly', 'Yearly'] as const).map(option => (
-              <TouchableOpacity key={option} onPress={() => setPeriod(option)}
-                style={{ flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 42, borderRadius: 10,
-                  backgroundColor: period === option ? '#08756F' : t.bg }}>
-                <Text style={{ color: period === option ? '#fff' : t.text, fontFamily: 'ManropeBold', fontSize: 13 }}>{option}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          {period !== 'All Time' && <PeriodPicker date={refDate} monthly={period === 'Monthly'} onChange={setRefDate} isDark={isDark} />}
-        </View>
-
-        {viewMode === 'manual' ? (
-          <>
-            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, marginBottom: 8 }}>
-              <Text style={[s.sectionTitle, { color: t.text, marginBottom: 0, paddingHorizontal: 0, flex: 1 }]}>
-                Transactions ({transactionRows.length})
-              </Text>
-              <TouchableOpacity
-                style={[s.sortBtn, { backgroundColor: sortKey !== 'date-desc' ? '#08756F' : t.card, borderColor: sortKey !== 'date-desc' ? '#08756F' : t.border }]}
-                onPress={() => setShowSort(true)}>
-                <Text style={{ fontSize: 15, color: sortKey !== 'date-desc' ? '#fff' : t.text }}>⇅ Sort</Text>
-              </TouchableOpacity>
-            </View>
-            {sortKey !== 'date-desc' && (
-              <View style={{ paddingHorizontal: 16, marginBottom: 6 }}>
-                <Text style={{ color: '#08756F', fontSize: 12 }}>
-                  {SORT_OPTIONS.find(o => o.key === sortKey)?.icon} {SORT_OPTIONS.find(o => o.key === sortKey)?.label}
-                </Text>
-              </View>
-            )}
-            <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
-              <TextInput style={[s.searchBox, { backgroundColor: t.card, borderColor: t.border, color: t.text }]}
-                value={search} onChangeText={setSearch}
-                placeholder="Search transactions…" placeholderTextColor={t.sub} />
-            </View>
-            {sorted.length === 0 ? (
-              <View style={{ alignItems: 'center', padding: 32 }}>
-                <Text style={{ fontSize: 40 }}>📂</Text>
-                <Text style={{ color: t.sub, marginTop: 8 }}>No transactions found</Text>
-              </View>
-            ) : transactionRows.map(row => {
-              if ('group' in row) return projectSummary(row.group);
-              const tx = row.item;
-              return 'source' in tx ? (
-              <FeedRow key={tx.id} item={tx} isDark={isDark} />
-            ) : (
-              <TxRow key={tx.id} tx={tx} isDark={isDark}
-                onView={() => setViewTx(tx)} onEdit={() => openEdit(tx)}
-                onDelete={() => handleDelete(tx.id)} onPrint={() => handlePrint(tx)} />
-              );
-            })}
-          </>
-        ) : (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: 16, marginBottom: 8 }}>
-              {['All', 'Bookings', 'Decors', 'Employees', 'Rentals', 'Manual'].map(src => {
-                const active = feedSource === src;
-                const col = src === 'All' ? '#08756F' : SOURCE_COLORS[src] ?? '#08756F';
-                return (
-                  <TouchableOpacity key={src}
-                    style={[s.venueChip, { backgroundColor: active ? col + '20' : 'transparent', borderColor: active ? col : t.border }]}
-                    onPress={() => setFeedSource(src)}>
-                    <Text style={{ color: active ? col : t.sub, fontSize: 12, fontWeight: active ? '700' : '400' }}>{src}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-            <View style={{ paddingHorizontal: 16, marginBottom: 10, flexDirection: 'row', gap: 8 }}>
-              <TextInput style={[s.searchBox, { backgroundColor: t.card, borderColor: t.border, color: t.text, flex: 1 }]}
-                value={feedSearch} onChangeText={setFeedSearch}
-                placeholder="Search activity…" placeholderTextColor={t.sub} />
-              <TouchableOpacity style={[s.sortBtn, { backgroundColor: t.card, borderColor: t.border }]}
-                onPress={() => { loadFeed(); loadTxs(); }}>
-                <Text style={{ color: t.text, fontSize: 15 }}>{feedLoading ? '⏳' : '↻'}</Text>
-              </TouchableOpacity>
-            </View>
-            {(() => {
-              const matchingFeed = feedItems.filter(item => {
-                const srcOk    = feedSource === 'All' || item.source === feedSource;
-                const periodOk = isInPeriod(evDate(item), period, refDate);
-                const searchOk = !feedSearch || [item.category, item.reference, item.venue, item.note]
-                  .some(f => f?.toLowerCase().includes(feedSearch.toLowerCase()));
-                return srcOk && periodOk && searchOk;
-              });
-              const displayFeed = projectRows(matchingFeed, item => item.source === 'Manual' ? item.reference : undefined);
-              return (
-                <>
-                  <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
-                    <Text style={{ color: t.sub, fontSize: 12 }}>
-                      {displayFeed.length} entries · {feedSource !== 'All' ? feedSource : 'All Sources'}
-                    </Text>
-                  </View>
-                  {feedLoading ? (
-                    <View style={{ alignItems: 'center', padding: 32 }}>
-                      <Text style={{ color: t.sub }}>Loading activity…</Text>
-                    </View>
-                  ) : displayFeed.length === 0 ? (
-                    <View style={{ alignItems: 'center', padding: 32 }}>
-                      <Text style={{ fontSize: 40 }}>📭</Text>
-                      <Text style={{ color: t.sub, marginTop: 8 }}>No activity found</Text>
-                    </View>
-                  ) : displayFeed.map(row => 'group' in row ? projectSummary(row.group) : <FeedRow key={row.item.id} item={row.item} isDark={isDark} />)}
-                </>
-              );
-            })()}
-          </>
-        )}
-
       </ScrollView>
       )}
       </View>
@@ -1967,7 +1627,7 @@ const s = StyleSheet.create({
   venueCard:   { width: 168, padding: 16, borderRadius: 16, borderWidth: 1, marginRight: 10 },
   txRow:       { marginHorizontal: 16, marginBottom: 10, padding: 14, borderRadius: 16, borderWidth: 1, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1 },
   txBadge:     { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginRight: 8 },
-  txCat:       { fontSize: 14, fontFamily: 'ManropeSemiBold' },
+  txCat:       { flexShrink: 1, fontSize: 14, fontFamily: 'ManropeSemiBold' },
   txStatus:    { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
   txBtn:       { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
   searchBox:   { padding: 12, borderRadius: 12, borderWidth: 1, fontFamily: 'Manrope', fontSize: 14 },

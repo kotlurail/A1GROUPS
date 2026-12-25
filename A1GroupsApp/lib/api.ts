@@ -8,6 +8,7 @@
  */
 import { Platform } from 'react-native';
 import { getToken } from './auth';
+import { beginChange } from './saveStatus';
 
 const _configuredUrl = process.env.EXPO_PUBLIC_API_URL ?? 'https://a1groups.onrender.com';
 
@@ -22,32 +23,39 @@ export const BASE_URL =
 const TIMEOUT_MS = 65_000;
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const token = await getToken();
+  const finish = path.endsWith('/whatsapp') ? undefined : beginChange(path, options?.method);
+  let rejected = false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
   try {
+    const token = await getToken();
     const res = await fetch(`${BASE_URL}${path}`, {
+      ...options,
       signal: controller.signal,
       headers: {
-        'Content-Type': 'application/json',
+        ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options?.headers ?? {}),
       },
-      ...options,
     });
-    clearTimeout(timer);
     if (!res.ok) {
+      rejected = res.status >= 400 && res.status < 500 && res.status !== 408;
       const body = await res.json().catch(() => ({}));
       throw new Error(body.error ?? `HTTP ${res.status}`);
     }
-    return res.json();
+    const result = res.status === 204 ? undefined : await res.json();
+    finish?.('success');
+    return result;
   } catch (err: any) {
-    clearTimeout(timer);
-    if (err.name === 'AbortError') {
-      throw new Error('TIMEOUT');
+    if (controller.signal.aborted || err?.name === 'AbortError') {
+      finish?.('timeout');
+      throw new Error(finish ? 'Request timed out. Refresh and check the record before trying again.' : 'TIMEOUT');
     }
+    finish?.(rejected ? 'rejected' : 'unknown');
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -263,6 +271,7 @@ export const employeesApi = {
 // ─── Bookings API ──────────────────────────────────────────────────────────────
 
 export interface PaymentDoc {
+  isAdvance?: boolean;
   _id?: string;
   amount: number;
   mode: string;
@@ -284,6 +293,7 @@ export interface ExtraBenefitDoc {
 }
 
 export interface BookingDoc {
+  updatedAt?: string;
   _id: string;
   venue: string;
   date: string;
@@ -307,6 +317,9 @@ export interface BookingDoc {
 }
 
 export const bookingsApi = {
+  whatsappStatus: (id: string) => get<{ configured: boolean }>(`/api/bookings/${id}/whatsapp`),
+  sendConfirmation: (id: string, revision: string, consent: boolean) =>
+    post<{ accepted: boolean; previous?: boolean }>(`/api/bookings/${id}/whatsapp`, { revision, consent }),
   getAll: (params?: { venue?: string; status?: string; date?: string; month?: string }) => {
     const q = new URLSearchParams(
       Object.fromEntries(Object.entries(params ?? {}).filter(([, v]) => v != null)) as Record<string, string>
@@ -348,6 +361,8 @@ export interface RequiredItemDoc {
 }
 
 export interface DecorDoc {
+  venue?: string;
+  slot?: string;
   _id: string;
   eventName: string;
   eventType: string;
@@ -383,6 +398,7 @@ export const decorsApi = {
 // ─── Accounts Feed API ────────────────────────────────────────────────────────
 
 export interface FeedItem {
+  bookingId?: string;
   time?: string;
   id:            string;
   source:        'Bookings' | 'Decors' | 'Employees' | 'Rentals' | 'Manual';
@@ -438,18 +454,11 @@ export const uploadApi = {
       form.append('image', { uri: localUri, name: filename, type: mime } as any);
     }
 
-    const token = await getToken();
-    const res = await fetch(`${BASE_URL}/api/upload`, {
+    const data = await request<{ url: string }>('/api/upload', {
       method: 'POST',
       body: form,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error ?? `Upload failed (HTTP ${res.status})`);
-    }
-    const data = await res.json();
-    return data.url as string;
+    return data.url;
   },
 
   /** Delete a Cloudinary asset by publicId */

@@ -17,7 +17,20 @@ router.get('/', async (req, res, next) => {
       const re = new RegExp(req.query.search, 'i');
       filter.$or = [{ eventName: re }, { customerName: re }, { mobile: re }];
     }
-    const decors = await Decor.find(filter).sort({ createdAt: -1 });
+    const decors = await Decor.find(filter).sort({ createdAt: -1 }).lean();
+    // Older decor records only stored the booking link. Keep the original ID in the response.
+    const ids = decors.filter(d => d.bookingId && (!d.venue || !d.slot || !d.eventDate)).map(d => d.bookingId);
+    if (ids.length) {
+      const linked = await Booking.find({ _id: { $in: ids } }).select('venue slot date').lean();
+      const byId = new Map(linked.map(b => [String(b._id), b]));
+      for (const decor of decors) {
+        const booking = byId.get(String(decor.bookingId));
+        if (!booking) continue;
+        decor.venue ||= booking.venue;
+        decor.slot ||= booking.slot;
+        decor.eventDate ||= booking.date;
+      }
+    }
     res.json(decors);
   } catch (err) { next(err); }
 });

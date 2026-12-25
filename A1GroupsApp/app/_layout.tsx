@@ -7,6 +7,7 @@ import { clearToken, isSessionExpired } from '../lib/auth';
 import { authApi } from '../lib/api';
 import { AuthContext } from '../lib/AuthContext';
 import LoginScreen from './login';
+import SaveBanner from '../lib/SaveBanner';
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
@@ -60,6 +61,7 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="+not-found" />
       </Stack>
+      <SaveBanner />
       <StatusBar style="auto" />
     </AuthContext.Provider>
   );

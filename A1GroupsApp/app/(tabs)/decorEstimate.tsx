@@ -1,7 +1,7 @@
 import { localDate } from '../../lib/calendar';
 import Modal from '../../lib/TabModal';
+import { useLiveLoad } from '../../lib/useLiveLoad';
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
-import { useFocusEffect } from 'expo-router';
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput,
   StyleSheet, Platform, Alert,
@@ -745,16 +745,17 @@ export default function GroupsScreen() {
   const {items:decorItems,addItem:addDecorItem,rawItems:decorRawItems,removeItem:removeDecorItem}=useDecorItems();
   const [showManageItems,setShowManageItems]=useState(false);
 
-  const loadEvents=useCallback(async()=>{
+  const loadEvents=useCallback(async (current: () => boolean = () => true)=>{
     try{
       const data=await eventsApi.getAll();
+      if (!current()) return;
       setEvents(data.map(fromApi));
     }catch(e:any){
-      Alert.alert('Error','Could not load events: '+e.message);
-    }finally{setLoading(false);}
+      if (current()) Alert.alert('Error','Could not load events: '+e.message);
+    }finally{if (current()) setLoading(false);}
   },[]);
 
-  useFocusEffect(useCallback(()=>{loadEvents();},[loadEvents]));
+  useLiveLoad("events", loadEvents);
 
   function openNew(){setActiveEvent(emptyEvent());setView('detail');}
   function openView(e:EventEntry){setActiveEvent({...e});setView('detail');}

@@ -1,5 +1,6 @@
 import { localDate, recentMonths } from '../../lib/calendar';
 import Modal from '../../lib/TabModal';
+import { useLiveLoad } from '../../lib/useLiveLoad';
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -1182,17 +1183,18 @@ export default function RentalScreen() {
     };
   }
 
-  const loadData=useCallback(async()=>{
+  const loadData=useCallback(async (current: () => boolean = () => true)=>{
     try{
       const [invData,rentalData]=await Promise.all([
         inventoryApi.getAll(),
         rentalsApi.getAll(),
       ]);
+      if (!current()) return;
       setInv(invData.map(i=>({...i,id:i._id})));
       setEntries(rentalData.map(normalizeRental));
     }catch(e:any){
-      Alert.alert('Error','Could not load data: '+e.message);
-    }finally{setLoading(false);}
+      if (current()) Alert.alert('Error','Could not load data: '+e.message);
+    }finally{if (current()) setLoading(false);}
   },[]);
 
   useFocusEffect(useCallback(() => {
@@ -1204,7 +1206,7 @@ export default function RentalScreen() {
     return () => back.remove();
   }, [view]));
 
-  useFocusEffect(useCallback(()=>{loadData();},[loadData]));
+  useLiveLoad("inventory rentals", loadData);
 
   const tabs:[AppView,string][]=[
     ['dashboard','Dashboard'],['rentals','Rentals'],['stock','Stock'],['inventory','Inventory'],

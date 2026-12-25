@@ -1,12 +1,13 @@
 import Modal from '../../lib/TabModal';
+import { useLiveLoad } from '../../lib/useLiveLoad';
 import {
   Alert, Dimensions, useWindowDimensions, KeyboardAvoidingView, Platform,
   ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { useState, useCallback, useEffect } from 'react';
-import { useFocusEffect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { employeesApi } from '../../lib/api';
+import { useRouter } from 'expo-router';
 
 const SHEET_MAX_H = Dimensions.get('window').height * 0.88;
 
@@ -314,6 +315,7 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
   onClose:()=>void;onUpdate:(e:Employee)=>void;onDelete:(id:string)=>void;
 }){
   const [emp,setEmp]=useState<Employee>(init);
+  const router = useRouter();
   const [isEditing,setIsEditing]=useState(false);
   const insets=useSafeAreaInsets();
   const [calYear,setCalYear]=useState(year);
@@ -532,6 +534,19 @@ function EmployeeDetailModal({employee:init,year,month,onClose,onUpdate,onDelete
                         <View style={{flex:1}}>
                           <Text style={det.cashNote}>{c.note||(c.type.charAt(0).toUpperCase()+c.type.slice(1))}</Text>
                           <Text style={det.cashMeta}>{c.date} {c.time} {c.venue}  ·  {c.type==='advance'?'Advance':c.type==='deduction'?'Deduction':'Salary'}</Text>
+                          {c.type !== 'deduction' && (
+                            <TouchableOpacity accessibilityRole="button" onPress={() => {
+                              onClose();
+                              router.navigate({ pathname: '/(tabs)/accounts', params: {
+                                action: 'staffPayment', paymentDate: c.date, payingVenue: c.venue || 'Unassigned',
+                                employeeName: emp.name,
+                              } });
+                            }}>
+                              <Text style={{ color: '#08756F', fontFamily: 'ManropeBold', fontSize: 12, paddingVertical: 7 }}>
+                                View in Accounts →
+                              </Text>
+                            </TouchableOpacity>
+                          )}
                         </View>
                         <Text style={[det.cashAmt,{color:c.type==='salary'?'#27ae60':'#e67e22'}]}>
                           {c.type==='salary'?'+':'−'} {fmtMoney(c.amount)}
@@ -628,15 +643,16 @@ export default function EmployeesScreen(){
   const [selectedEmp,setSelectedEmp]=useState<Employee|null>(null);
   const [showAdd,setShowAdd]=useState(false);
 
-  const loadEmployees=useCallback(async()=>{
+  const loadEmployees=useCallback(async (current: () => boolean = () => true)=>{
     try{
       const data=await employeesApi.getAll();
+      if (!current()) return;
       setEmployees(data.map(normalizeEmployee));
-    }catch(e:any){Alert.alert('Error','Could not load employees: '+e.message);}
-    finally{setLoading(false);}
+    }catch(e:any){if (current()) Alert.alert('Error','Could not load employees: '+e.message);}
+    finally{if (current()) setLoading(false);}
   },[]);
 
-  useFocusEffect(useCallback(()=>{loadEmployees();},[loadEmployees]));
+  useLiveLoad("employees", loadEmployees);
 
   function updateEmployee(updated:Employee){
     setEmployees(es=>es.map(e=>e.id===updated.id?updated:e));

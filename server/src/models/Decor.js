@@ -18,6 +18,8 @@ const decorSchema = new Schema(
     mobile:        { type: String, required: true },
     eventDate:     { type: String, default: '' },
     location:      { type: String, default: '' },
+    venue:         { type: String, enum: ['', 'A1 Function Hall', 'A1 Grand', 'Outside'], default: '' },
+    slot:          { type: String, enum: ['', 'morning', 'evening'], default: '' },
     images:        [{ type: String }],
     decorItems:    [decorItemSchema],
     requiredItems: [requiredItemSchema],

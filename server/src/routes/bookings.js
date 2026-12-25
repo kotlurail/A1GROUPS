@@ -1,5 +1,6 @@
 const router  = require('express').Router();
 const Booking = require('../models/Booking');
+router.use('/:id/whatsapp', require('./whatsapp'));
 
 // GET /api/bookings?venue=&status=&date=YYYY-MM-DD&month=YYYY-MM
 router.get('/', async (req, res, next) => {

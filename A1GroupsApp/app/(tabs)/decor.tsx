@@ -1,4 +1,5 @@
 import Modal from '../../lib/TabModal';
+import { useLiveLoad } from '../../lib/useLiveLoad';
 import DecorPrintButton from '../../lib/DecorPrintButton';
 import { decorEventSheet, paymentSummary, printDocument } from '../../lib/pdf';
 import {
@@ -15,11 +16,11 @@ import {
   View,
 } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { decorsApi, bookingsApi, uploadApi, BookingDoc } from '../../lib/api';
+import { Calendar, MONTH_NAMES, YearOverview } from '../../lib/Schedule';
 import * as Clipboard from 'expo-clipboard';
 import { useDecorItems } from '../../lib/useDecorItems';
 import ManageDecorItemsModal from '../../lib/ManageDecorItemsModal';
@@ -54,6 +55,8 @@ interface DecorEntry {
   customerName: string;
   mobile: string;
   eventDate: string;
+  venue: string;
+  slot: string;
   location: string;
   images: string[];
   decorItems: DecorItem[];
@@ -116,6 +119,8 @@ function autoStatus(e: DecorEntry): PaymentStatus {
 function isUpcoming(e: DecorEntry) { return e.eventDate >= nowDate(); }
 function uid() { return Date.now().toString() + Math.random().toString(36).slice(2, 6); }
 
+const venues = ['A1 Function Hall', 'A1 Grand', 'Outside'];
+const slotLabel = (slot: string) => slot === 'morning' ? 'Morning' : slot === 'evening' ? 'Evening' : 'Unspecified';
 function normalizeDecor(d: any): DecorEntry {
   return {
     id: d._id,
@@ -124,6 +129,8 @@ function normalizeDecor(d: any): DecorEntry {
     customerName: d.customerName ?? '',
     mobile: d.mobile ?? '',
     eventDate: d.eventDate ?? '',
+    venue: d.venue || venues.find(v => v.toLowerCase() === d.location?.trim().toLowerCase()) || '',
+    slot: d.slot || '',
     location: d.location ?? '',
     images: d.images ?? [],
     decorItems: (d.decorItems ?? []).map((i: any) => ({
@@ -345,7 +352,6 @@ function DecorCard({ entry, onView, onEdit, onPrint, onDelete }: {
 }) {
   const internalCost = decorTotal(entry);
   const total        = effectiveTotal(entry);
-  const bal          = calcBalance(entry);
   const upcoming     = isUpcoming(entry);
 
   return (
@@ -377,7 +383,8 @@ function DecorCard({ entry, onView, onEdit, onPrint, onDelete }: {
 
       <View style={dc.metaRow}>
         <Text style={dc.meta}>&#128197; {fmtDate(entry.eventDate)}</Text>
-        {entry.location ? <Text style={dc.meta}>&#128205; {entry.location}</Text> : null}
+        <Text style={dc.meta}>{entry.venue || 'Venue unspecified'} · {slotLabel(entry.slot)}</Text>
+        {entry.location && entry.location !== entry.venue ? <Text style={dc.meta}>&#128205; {entry.location}</Text> : null}
         {upcoming && (
           <View style={dc.upcomingChip}>
             <Text style={dc.upcomingTxt}>Upcoming</Text>
@@ -387,21 +394,20 @@ function DecorCard({ entry, onView, onEdit, onPrint, onDelete }: {
 
       <View style={dc.finRow}>
         <View style={dc.finItem}>
-          <Text style={dc.finLabel}>{entry.quotedAmount > 0 ? 'Quoted' : 'Our Cost'}</Text>
-          <Text style={[dc.finVal, entry.quotedAmount > 0 && { color: '#08756F' }]}>{fmtMoney(total)}</Text>
-          {entry.quotedAmount > 0 && <Text style={{ fontSize: 10, color: '#607487', marginTop: 1 }}>Cost: {fmtMoney(internalCost)}</Text>}
+          <Text style={dc.finLabel}>Total Amount</Text>
+          <Text style={dc.finVal}>₹{fmtMoney(total)}</Text>
         </View>
         <View style={dc.finItem}>
           <Text style={dc.finLabel}>Paid</Text>
-          <Text style={[dc.finVal, { color: '#27ae60' }]}>{fmtMoney(entry.advanceAmount + entry.settledAmount)}</Text>
+          <Text style={[dc.finVal, { color: '#27ae60' }]}>₹{fmtMoney(entry.advanceAmount + entry.settledAmount)}</Text>
         </View>
         <View style={dc.finItem}>
-          <Text style={dc.finLabel}>Balance</Text>
-          <Text style={[dc.finVal, { color: bal > 0 ? '#e74c3c' : '#27ae60' }]}>{fmtMoney(bal)}</Text>
+          <Text style={dc.finLabel}>Total Expenses</Text>
+          <Text style={[dc.finVal, { color: '#bf3636' }]}>₹{fmtMoney(internalCost)}</Text>
         </View>
         <View style={dc.finItem}>
-          <Text style={dc.finLabel}>Items</Text>
-          <Text style={dc.finVal}>{entry.decorItems.length}</Text>
+          <Text style={dc.finLabel}>Net Profit</Text>
+          <Text style={[dc.finVal, { color: total < internalCost ? '#bf3636' : '#08756F' }]}>₹{fmtMoney(total - internalCost)}</Text>
         </View>
       </View>
 
@@ -499,7 +505,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
     setSaving(true);
     try {
       if (isNew) { await onCreate?.(final); onClose(); }
-      else       { await onUpdate?.(final); setIsEditing(false); }
+      else       { await onUpdate?.(final); setEntry(final); setIsEditing(false); }
     } catch (e: any) { console.error('Save error:', e); Alert.alert('Error', e.message ?? String(e)); }
     finally { setSaving(false); }
   }
@@ -657,7 +663,19 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                   <Text style={dmod.label}>Event Date</Text>
                   <DatePickerField value={entry.eventDate} onChange={v => upd({ eventDate: v })} />
 
-                  <Text style={dmod.label}>Location</Text>
+                  <Text style={dmod.label}>Venue</Text>
+                  <SelectField value={entry.venue} options={venues} placeholder="Select venue"
+                    onChange={venue => {
+                      if (linkedBooking && linkedBooking.venue !== venue) {
+                        Alert.alert('Linked booking', 'Unlink the venue booking before changing the venue.');
+                        return;
+                      }
+                      upd({ venue });
+                    }} />
+                  <Text style={dmod.label}>Time slot</Text>
+                  <SelectField value={slotLabel(entry.slot)} options={['Morning', 'Evening', 'Unspecified']}
+                    placeholder="Select time slot" onChange={s => upd({ slot: s === 'Unspecified' ? '' : s.toLowerCase() })} />
+                  <Text style={dmod.label}>Location / Address</Text>
                   <TextInput style={dmod.input} placeholder="e.g. A1 Function Hall" value={entry.location} onChangeText={v => upd({ location: v })} />
 
                   {/* ── Link to Booking (optional) ── */}
@@ -689,6 +707,8 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                     ['Mobile',    entry.mobile],
                     ['Event Type',entry.eventType || '—'],
                     ['Date',      fmtDate(entry.eventDate)],
+                    ['Venue', entry.venue || '—'],
+                    ['Time slot', slotLabel(entry.slot)],
                     ['Location',  entry.location || '—'],
                     ['Created',   fmtDate(entry.createdDate)],
                   ] as [string, string][]).map(([k, v]) => (
@@ -984,7 +1004,7 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
                   <TouchableOpacity
                     key={b._id}
                     style={{ padding: 12, borderRadius: 10, marginBottom: 6, backgroundColor: entry.bookingId === b._id ? 'rgba(8,117,111,0.07)' : '#F6F9FB', borderWidth: 1, borderColor: entry.bookingId === b._id ? 'rgba(8,117,111,0.3)' : 'rgba(8,117,111,0.1)' }}
-                    onPress={() => { upd({ bookingId: b._id }); setShowBookingPicker(false); }}
+                    onPress={() => { upd({ bookingId: b._id, venue: b.venue, slot: b.slot, eventDate: entry.eventDate || b.date }); setShowBookingPicker(false); }}
                   >
                     <Text style={{ fontSize: 13, fontFamily: 'ManropeBold', color: '#12283E' }}>{b.venue}  ·  {b.date}</Text>
                     <Text style={{ fontSize: 12, color: '#666', marginTop: 2 }}>{b.client}  —  {b.eventName}</Text>
@@ -1011,6 +1031,16 @@ function DecorDetailModal({ entry: init, isNew = false, onClose, onCreate, onUpd
 
 // ── Main Screen ────────────────────────────────────────────────────────────────
 export default function DecorScreen() {
+  const [period, setPeriod] = useState(() => new Date());
+  const year = period.getFullYear(), month = period.getMonth();
+  const [day, setDay] = useState<string | null>(null);
+  const [allTime, setAllTime] = useState(false);
+  const [venue, setVenue] = useState('All Venues');
+  function selectMonth(y: number, m: number) {
+    setPeriod(new Date(y, m, 1));
+    setDay(null);
+    setAllTime(false);
+  }
   const {width} = useWindowDimensions();
   const safe = useSafeAreaInsets();
   const [entries,         setEntries]         = useState<DecorEntry[]>([]);
@@ -1025,20 +1055,22 @@ export default function DecorScreen() {
   const { items: decorItemOptions, addItem: onAddDecorItem, rawItems: decorRawItems, removeItem: removeDecorItem } = useDecorItems();
   const [showManageItems, setShowManageItems] = useState(false);
 
-  const loadDecors = useCallback(async () => {
+  const loadDecors = useCallback(async (current: () => boolean = () => true) => {
     try {
       const data = await decorsApi.getAll();
+      if (!current()) return;
       setEntries(data.map(normalizeDecor));
-    } catch (err: any) { Alert.alert('Error', err.message); }
-    finally { setLoading(false); }
+    } catch (err: any) { if (current()) Alert.alert('Error', err.message); }
+    finally { if (current()) setLoading(false); }
   }, []);
 
-  useFocusEffect(useCallback(() => { loadDecors(); }, [loadDecors]));
+  useLiveLoad("decors bookings", loadDecors);
 
   function newEntry(): DecorEntry {
     return {
       id: uid(), eventName: '', eventType: '', customerName: '', mobile: '',
-      eventDate: '', location: '', images: [], decorItems: [], requiredItems: [],
+      eventDate: day || '', venue: venue === 'All Venues' ? '' : venue, slot: '',
+      location: '', images: [], decorItems: [], requiredItems: [],
       quotedAmount: 0, advanceAmount: 0, settledAmount: 0, paymentStatus: 'pending',
       comments: '', createdDate: nowDate(),
     };
@@ -1046,7 +1078,19 @@ export default function DecorScreen() {
 
   async function handleCreate(e: DecorEntry) {
     const data = await decorsApi.create(toDecorPayload(e));
-    setEntries(es => [normalizeDecor(data), ...es]);
+    const saved = normalizeDecor(data);
+    setEntries(es => [saved, ...es]);
+    if (!allTime && !isValidDate(saved.eventDate)) {
+      setDay(null);
+      setAllTime(true);
+    } else if (!allTime && saved.eventDate !== day && (day || !saved.eventDate.startsWith(prefix))) {
+      const date = new Date(saved.eventDate + 'T00:00:00');
+      selectMonth(date.getFullYear(), date.getMonth());
+    }
+    if (venue !== 'All Venues' && venue !== saved.venue) setVenue('All Venues');
+    if (filterStatus !== saved.paymentStatus) setFilterStatus('All');
+    if (filterType !== saved.eventType) setFilterType('All');
+    setSearch('');
   }
 
   async function handleUpdate(e: DecorEntry) {
@@ -1081,13 +1125,20 @@ export default function DecorScreen() {
     );
   }
 
-  let displayed = entries.filter(e => {
+  const matching = entries.filter(e => {
     const q = search.toLowerCase();
-    const matchSearch  = !q || e.eventName.toLowerCase().includes(q) || e.customerName.toLowerCase().includes(q) || e.mobile.includes(q);
+    const matchSearch = !q || [e.eventName, e.customerName, e.mobile, e.location, e.venue]
+      .some(value => value.toLowerCase().includes(q));
     const matchType    = filterType === 'All' || e.eventType === filterType;
-    const matchStatus  = filterStatus === 'All' || e.paymentStatus === filterStatus;
-    return matchSearch && matchType && matchStatus;
+    return matchSearch && matchType && (venue === 'All Venues' || e.venue === venue);
   });
+  const matchesStatus = (e: DecorEntry) => filterStatus === 'All' || e.paymentStatus === filterStatus;
+  const schedule = matching.filter(matchesStatus).map(e => ({
+    date: e.eventDate, client: e.customerName || e.eventName, slot: e.slot, amount: effectiveTotal(e),
+  }));
+  const prefix = year + '-' + String(month + 1).padStart(2, '0') + '-';
+  const periodEntries = matching.filter(e => allTime || (day ? e.eventDate === day : e.eventDate.startsWith(prefix)));
+  let displayed = periodEntries.filter(matchesStatus);
 
   displayed = [...displayed].sort((a, b) => {
     if (sortBy === 'Newest First')       return b.createdDate.localeCompare(a.createdDate);
@@ -1098,9 +1149,15 @@ export default function DecorScreen() {
     return 0;
   });
 
-  const totalRevenue  = entries.reduce((s, e) => s + effectiveTotal(e), 0);
-  const pendingBal    = entries.reduce((s, e) => s + calcBalance(e), 0);
-  const upcomingCount = entries.filter(isUpcoming).length;
+  const sum = (amount: (e: DecorEntry) => number) => displayed.reduce((s, e) => s + amount(e), 0);
+  const revenue = sum(effectiveTotal), expenses = sum(decorTotal);
+  const money = (n: number) => '₹' + fmtMoney(n);
+  const summary = [
+    ['Total Amount', money(revenue)], ['Events', String(displayed.length)],
+    ['Amount Received', money(sum(e => e.advanceAmount + e.settledAmount))],
+    ['Pending to Collect', money(sum(calcBalance))], ['Advance Received', money(sum(e => e.advanceAmount))],
+    ['Total Expenses', money(expenses)], ['Net Profit', money(revenue - expenses)],
+  ];
 
   return (
     <View style={main.container}>
@@ -1138,36 +1195,51 @@ export default function DecorScreen() {
             ))}
           </ScrollView>
 
-          {/* Payment status chips */}
-          <View style={main.statusRow}>
-            {(['All', 'pending', 'partial', 'completed'] as const).map(s => {
-              const active = filterStatus === s;
-              const color  = s === 'All' ? '#08756F' : PAY_COLOR[s as PaymentStatus];
-              return (
-                <TouchableOpacity key={s} onPress={() => setFilterStatus(s)}
-                  style={[main.statusChip, { backgroundColor: active ? color : color + '18', borderColor: active ? color : color + '40' }]}>
-                  <Text style={[main.statusChipTxt, { color: active ? '#fff' : color }]}>
-                    {s === 'All' ? 'All' : PAY_LABEL[s as PaymentStatus]}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
         </View>
 
-        {/* Summary cards */}
+        <View style={main.venueRow}>
+          {['All Venues', ...venues].map(v => (
+            <TouchableOpacity key={v} style={[main.chip, venue === v && main.chipActive]} onPress={() => setVenue(v)}>
+              <Text style={[main.chipTxt, venue === v && main.chipTxtActive]}>{v}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <Calendar decor year={year} month={month} bookings={schedule} selectedDate={day}
+          onSelectDate={date => { setDay(date); setAllTime(false); }}
+          onPrev={() => selectMonth(year, month - 1)} onNext={() => selectMonth(year, month + 1)} />
+        <YearOverview year={year} bookings={schedule} amount={e => e.amount} noun="event"
+          onPrevYear={() => selectMonth(year - 1, month)} onNextYear={() => selectMonth(year + 1, month)}
+          onSelectMonth={m => selectMonth(year, m)} />
+
+        <View style={main.periodRow}>
+          <Text style={main.periodTitle}>{allTime ? 'All dates' : day ? fmtDate(day) : MONTH_NAMES[month] + ' ' + year}</Text>
+          <TouchableOpacity onPress={() => { setDay(null); setAllTime(!day && !allTime); }}>
+            <Text style={main.toggle}>{day || allTime ? 'Show month' : 'View All Time'}</Text>
+          </TouchableOpacity>
+        </View>
         <View style={main.summaryRow}>
-          {([
-            ['Total\nEvents',   entries.length.toString(), '#08756F'],
-            ['Total\nRevenue',  fmtMoney(totalRevenue),    '#27ae60'],
-            ['Pending\nBalance',fmtMoney(pendingBal),      '#e74c3c'],
-            ['Upcoming\nEvents',upcomingCount.toString(),  '#2980b9'],
-          ] as [string, string, string][]).map(([label, val, color]) => (
-            <View key={label} style={[main.summaryCard, { borderTopColor: color }]}>
-              <Text style={[main.summaryVal, { color }]}>{val}</Text>
+          {summary.map(([label, value], index) => (
+            <View key={label} style={[main.summaryCard, index === 0 && { width: '100%' },
+              index > 0 && { borderTopWidth: 1 }, index > 0 && index % 2 === 0 && { borderLeftWidth: 1 }]}>
+              <Text style={main.summaryVal}>{value}</Text>
               <Text style={main.summaryLabel}>{label}</Text>
             </View>
           ))}
+        </View>
+        <View style={main.statusRow}>
+          {(['completed', 'partial', 'pending'] as const).map(status => {
+            const active = filterStatus === status, color = PAY_COLOR[status];
+            return (
+              <TouchableOpacity key={status} accessibilityState={{ selected: active }}
+                onPress={() => setFilterStatus(active ? 'All' : status)}
+                style={[main.statusChip, { backgroundColor: active ? color : color + '12', borderColor: color + '66' }]}>
+                <Text style={[main.statusChipTxt, { fontSize: 20, color: active ? '#fff' : color }]}>
+                  {periodEntries.filter(e => e.paymentStatus === status).length}
+                </Text>
+                <Text style={[main.statusChipTxt, { color: active ? '#fff' : color }]}>{PAY_LABEL[status]}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {/* Results count */}
@@ -1274,10 +1346,14 @@ const main = StyleSheet.create({
   statusRow:      { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
   statusChip:     { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 11, borderWidth: 1 },
   statusChipTxt:  { fontSize: 12, fontFamily: 'ManropeBold' },
-  summaryRow:     { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 12 },
-  summaryCard:    { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, padding: 12, alignItems: 'center', borderTopWidth: 3, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 8, elevation: 2 },
-  summaryVal:     { fontSize: 14, fontFamily: 'ManropeExtraBold', marginBottom: 3 },
-  summaryLabel:   { fontSize: 10, color: '#607487', fontFamily: 'ManropeSemiBold', textAlign: 'center', letterSpacing: 0.2 },
+  venueRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginHorizontal: 16, marginTop: 10 },
+  periodRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 16, marginBottom: 10 },
+  periodTitle: { fontSize: 16, fontFamily: 'ManropeExtraBold', color: '#12283E' },
+  toggle: { color: '#08756F', fontFamily: 'ManropeBold', paddingVertical: 8 },
+  summaryRow: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: 16, backgroundColor: '#08756F', borderRadius: 18, marginBottom: 14 },
+  summaryCard: { width: '50%', paddingVertical: 15, paddingHorizontal: 4, alignItems: 'center', borderColor: '#ffffff33' },
+  summaryVal: { fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#fff', marginBottom: 3 },
+  summaryLabel: { fontSize: 11, color: '#D8F5F1', fontFamily: 'ManropeSemiBold', textAlign: 'center' },
   resultsBar:     { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 8 },
   resultsCount:   { fontSize: 13, fontFamily: 'ManropeBold', color: '#566B7D' },
   sortedBy:       { fontSize: 11, color: '#607487', fontFamily: 'ManropeSemiBold' },
@@ -1302,8 +1378,8 @@ const dc = StyleSheet.create({
   meta:         { fontSize: 12, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
   upcomingChip: { backgroundColor: 'rgba(59,130,246,0.1)', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
   upcomingTxt:  { fontSize: 11, fontFamily: 'ManropeBold', color: '#2664BD' },
-  finRow:       { flexDirection: 'row', borderTopWidth: 1, borderTopColor: 'rgba(8,117,111,0.08)', paddingTop: 12, marginBottom: 14 },
-  finItem:      { flex: 1, alignItems: 'center' },
+  finRow:       { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, borderTopWidth: 1, borderTopColor: 'rgba(8,117,111,0.08)', paddingTop: 12, marginBottom: 14 },
+  finItem:      { flex: 1, minWidth: 116, alignItems: 'center' },
   finLabel:     { fontSize: 10, color: '#607487', fontFamily: 'ManropeSemiBold' },
   finVal:       { fontSize: 14, fontFamily: 'ManropeExtraBold', color: '#12283E', marginTop: 3 },
   actionRow:    { flexDirection: 'row', gap: 8 },

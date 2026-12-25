@@ -2,6 +2,7 @@ const { Schema, model } = require('mongoose');
 
 const paymentSchema = new Schema(
   {
+    isAdvance: { type: Boolean },
     amount: { type: Number, required: true, min: 0 },
     mode:   { type: String, enum: ['Cash', 'PhonePay', 'Bank Transfer', 'Cheque', 'Other'], required: true },
     date:   { type: String, required: true },

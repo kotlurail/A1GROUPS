@@ -5,6 +5,8 @@ const Employee    = require('../models/Employee');
 const RentalEntry = require('../models/RentalEntry');
 const Transaction = require('../models/Transaction');
 
+const bookingPayable = require('../bookingPayable');
+
 // GET /api/accounts/feed?from=YYYY-MM-DD&to=YYYY-MM-DD&type=income|expense&source=Bookings,Decors,...
 router.get('/feed', async (req, res, next) => {
   try {
@@ -22,14 +24,21 @@ router.get('/feed', async (req, res, next) => {
       for (const b of bookings) {
         // Each payment logged = income
         if (!type || type === 'income') {
+          const payablePaise = bookingPayable(b);
+          let receivedPaise = 0;
           for (const p of b.payments) {
+            // Include earlier receipts when classifying payments in a later month.
+            receivedPaise += Math.round(p.amount * 100);
+            const advance = p.isAdvance ?? (receivedPaise < payablePaise);
             if (!inDateRange(p.date)) continue;
             results.push({
               id:            `booking-pay-${b._id}-${p._id}`,
+              bookingId:     String(b._id),
+              time:          p.time || '',
               source:        'Bookings',
               type:          'income',
               amount:        p.amount,
-              category:      'Hall Booking',
+              category:      advance ? 'Booking Advance' : 'Hall Booking',
               reference:     b.client,
               venue:         b.venue,
               date:          p.date,
@@ -39,6 +48,17 @@ router.get('/feed', async (req, res, next) => {
               note:          p.note || b.eventName,
             });
           }
+          const due = b.status === 'paid' || b.status === 'cancelled'
+            ? 0 : Math.max(0, payablePaise - receivedPaise) / 100;
+          if (due > 0 && inDateRange(b.date)) {
+            results.push({
+              id: `booking-due-${b._id}`, bookingId: String(b._id),
+              source: 'Bookings', type: 'income', status: 'pending',
+              category: 'Booking balance', amount: due, reference: b.client,
+              venue: b.venue, date: b.date, eventDate: b.date,
+              paymentMethod: '', note: b.eventName,
+            });
+          }
         }
         // Expenses logged against the booking
         if (!type || type === 'expense') {
@@ -46,6 +66,7 @@ router.get('/feed', async (req, res, next) => {
             if (!inDateRange(b.date)) continue;
             results.push({
               id:            `booking-exp-${b._id}-${e._id}`,
+              bookingId:     String(b._id),
               source:        'Bookings',
               type:          'expense',
               amount:        e.amount,
@@ -65,13 +86,12 @@ router.get('/feed', async (req, res, next) => {
 
     // ── Decors ────────────────────────────────────────────────────────────────
     if (sources.includes('Decors')) {
-      const decors = await Decor.find();
+      const decors = await Decor.find().populate('bookingId', 'venue date');
       for (const d of decors) {
         const baseDate = d.createdDate || (d.createdAt ? d.createdAt.toISOString().slice(0, 10) : '');
-        const venue    = d.location || 'A1 Events & Decors';
-        const status   = d.paymentStatus === 'completed' ? 'completed' : 'pending';
+        const venue = d.venue || d.bookingId?.venue || d.location || 'A1 Events & Decors';
 
-        const decorEventDate = d.eventDate || baseDate;
+        const decorEventDate = d.eventDate || d.bookingId?.date || baseDate;
 
         if (!type || type === 'income') {
           if (d.advanceAmount > 0 && inDateRange(baseDate)) {
@@ -86,7 +106,7 @@ router.get('/feed', async (req, res, next) => {
               date:          baseDate,
               eventDate:     decorEventDate,
               paymentMethod: 'Cash',
-              status,
+              status:        'completed',
               note:          d.eventName,
             });
           }

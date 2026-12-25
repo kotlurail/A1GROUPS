@@ -1,4 +1,6 @@
+import { Calendar, YearOverview, MONTH_NAMES } from '../../lib/Schedule';
 import Modal from '../../lib/TabModal';
+import { useLiveLoad } from '../../lib/useLiveLoad';
 import DecorPrintButton from '../../lib/DecorPrintButton';
 import { decorEventSheet, paymentSummary, printDocument } from '../../lib/pdf';
 import {
@@ -19,7 +21,7 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { bookingsApi, decorsApi, uploadApi, DecorDoc } from '../../lib/api';
@@ -56,6 +58,7 @@ const MODE_ICON: Record<PaymentMode, string> = {
 };
 
 interface Payment {
+  isAdvance?: boolean;
   id: string;
   amount: number;
   mode: PaymentMode;
@@ -65,6 +68,7 @@ interface Payment {
 }
 
 interface Booking {
+  updatedAt?: string;
   id: string;
   venue: string;
   date: string; // YYYY-MM-DD
@@ -87,14 +91,6 @@ interface Booking {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
-const DAY_NAMES   = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-
-function daysInMonth(year: number, month: number)  { return new Date(year, month + 1, 0).getDate(); }
-function firstDayOfMonth(year: number, month: number) { return new Date(year, month, 1).getDay(); }
-function toDateStr(year: number, month: number, day: number) {
-  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
 function fmtMoney(n: number) { return '₹' + n.toLocaleString('en-IN'); }
 function isValidDate(s: string) { return /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s).getTime()); }
 function fmtDateStr(d: string) {
@@ -121,6 +117,7 @@ function nowTime() { const d = new Date(); return `${String(d.getHours()).padSta
 
 function normalizeBooking(d: any): Booking {
   return {
+    updatedAt: d.updatedAt,
     id:            d._id,
     venue:         d.venue        ?? '',
     date:          d.date         ?? '',
@@ -138,6 +135,7 @@ function normalizeBooking(d: any): Booking {
     discount:      d.discount     ?? undefined,
     comments:      d.comments     ?? '',
     payments: (d.payments ?? []).map((p: any) => ({
+      isAdvance: p.isAdvance,
       id: p._id, amount: p.amount, mode: p.mode, date: p.date, time: p.time ?? '', note: p.note,
     })),
     expenses: (d.expenses ?? []).map((e: any) => ({
@@ -232,169 +230,100 @@ function DatePickerField({
 }
 
 // ── Calendar ───────────────────────────────────────────────────────────────────
-function Calendar({
-  year, month, bookings, selectedDate, onSelectDate, onPrev, onNext,
-}: {
-  year: number; month: number; bookings: Booking[];
-  selectedDate: string | null; onSelectDate: (d: string | null) => void;
-  onPrev: () => void; onNext: () => void;
-}) {
-  const totalDays = daysInMonth(year, month);
-  const startDay  = firstDayOfMonth(year, month);
+function bookingMessage(b: Booking) {
+  const status = b.status === 'pending' ? 'Your booking request is pending confirmation.'
+    : b.status === 'cancelled' ? 'Your booking has been cancelled.'
+    : 'Your booking is confirmed.';
+  const payable = Math.max(0, totalCost(b) - (b.discount ?? 0));
+  return [
+    'Hello ' + b.client + ',', status, '',
+    'Venue: ' + b.venue, 'Event: ' + b.eventName,
+    'Date: ' + fmtDateStr(b.date) + ' · ' + (b.slot === 'morning' ? 'Morning' : 'Evening'),
+    'Guests: ' + b.guestCount,
+    ...(b.status === 'cancelled' ? [] : [
+      '', 'Total: ' + fmtMoney(payable), 'Received: ' + fmtMoney(totalAdvancePaid(b)),
+      'Balance: ' + fmtMoney(effectiveBalance(b)),
+    ]),
+    '', 'Please reply if any details need correcting.', 'Thank you,', 'A1 Groups',
+  ].join('\n');
+}
 
-  // Group bookings by date
-  const bookingMap: Record<string, Booking[]> = {};
-  bookings.forEach(b => {
-    if (!bookingMap[b.date]) bookingMap[b.date] = [];
-    bookingMap[b.date].push(b);
-  });
-
-  const cells: (number | null)[] = [
-    ...Array(startDay).fill(null),
-    ...Array.from({ length: totalDays }, (_, i) => i + 1),
-  ];
-  while (cells.length % 7 !== 0) cells.push(null);
-
-  const todayStr = toDateStr(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
-
-  const slotColor = (b: Booking) =>
-    b.status === 'cancelled' ? '#bdc3c7' :
-    b.slot === 'morning'     ? '#2980b9' : '#8e44ad';
-
+function WhatsAppPreview({ booking, onClose }: { booking: Booking; onClose: () => void }) {
+  const [error, setError] = useState('');
+  const [ready, setReady] = useState<boolean | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const eligible = booking.status === 'confirmed' || booking.status === 'paid';
+  useEffect(() => {
+    if (!eligible) return;
+    let active = true;
+    bookingsApi.whatsappStatus(booking.id)
+      .then(result => { if (active) setReady(result.configured); })
+      .catch(() => { if (active) setReady(false); });
+    return () => { active = false; };
+  }, [booking.id, eligible]);
+  async function sendDirect() {
+    if (!consent || sending || !booking.updatedAt) return;
+    setSending(true);
+    setError('');
+    try {
+      const result = await bookingsApi.sendConfirmation(booking.id, booking.updatedAt, consent);
+      setReceipt(result.previous ? 'Already accepted by WhatsApp. No duplicate sent.' : 'Accepted by WhatsApp. Delivery has not been confirmed.');
+    } catch (e: any) {
+      setError(!e.message || /timeout|network|fetch/i.test(e.message)
+        ? 'Status unknown. Check WhatsApp Manager before sending again.' : e.message);
+    } finally { setSending(false); }
+  }
+  const message = bookingMessage(booking);
+  const digits = booking.phone.replace(/[\s()-]/g, '').replace(/^\+?91(?=\d{10}$)/, '');
+  const valid = /^\d{10}$/.test(digits);
+  async function openChat() {
+    try {
+      await Linking.openURL('https://wa.me/91' + digits + '?text=' + encodeURIComponent(message));
+      onClose();
+    } catch {
+      setError('Could not open WhatsApp. Copy the message and paste it into the client’s chat.');
+    }
+  }
   return (
-    <View style={cal.container}>
-      <View style={cal.header}>
-        <TouchableOpacity onPress={onPrev} style={cal.navBtn}><Text style={cal.navText}>{'<'}</Text></TouchableOpacity>
-        <Text style={cal.monthTitle}>{MONTH_NAMES[month]} {year}</Text>
-        <TouchableOpacity onPress={onNext} style={cal.navBtn}><Text style={cal.navText}>{'>'}</Text></TouchableOpacity>
-      </View>
-
-      <View style={cal.row}>
-        {DAY_NAMES.map(d => <Text key={d} style={cal.dayName}>{d}</Text>)}
-      </View>
-
-      {Array.from({ length: cells.length / 7 }, (_, row) => (
-        <View key={row} style={cal.row}>
-          {cells.slice(row * 7, row * 7 + 7).map((day, col) => {
-            if (!day) return <View key={col} style={cal.cell} />;
-            const dateStr      = toDateStr(year, month, day);
-            const dayBookings  = bookingMap[dateStr] ?? [];
-            const isSelected   = dateStr === selectedDate;
-            const isToday      = dateStr === todayStr;
-            return (
-              <TouchableOpacity
-                key={col}
-                style={[cal.cell, isSelected && cal.selectedCell, isToday && !isSelected && cal.todayCell]}
-                onPress={() => onSelectDate(isSelected ? null : dateStr)}
-                activeOpacity={0.7}
-              >
-                <Text style={[cal.dayNum, isSelected && cal.selectedDayNum, isToday && !isSelected && cal.todayDayNum]}>
-                  {day}
-                </Text>
-                {dayBookings.map((b, i) => (
-                  <View key={i} style={[cal.bookingBar, { backgroundColor: slotColor(b) + (isSelected ? 'cc' : '') }]}>
-                    <Text style={cal.bookingBarTxt} numberOfLines={1}>
-                      {b.client.split(' ')[0]}
-                    </Text>
-                  </View>
-                ))}
+    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 18, backgroundColor: '#10283E88' }}>
+        <View style={{ width: '100%', maxWidth: 460, maxHeight: '90%', borderRadius: 20, padding: 20, backgroundColor: '#fff' }}>
+          <ScrollView>
+            <Text style={det.sectionTitle}>Share booking on WhatsApp</Text>
+            <Text style={{ color: '#566B7D', marginBottom: 12 }}>{valid ? '+91 ' + digits : 'Check the client’s mobile number before sharing.'}</Text>
+            <Text selectable style={{ backgroundColor: '#EDF8F4', padding: 14, borderRadius: 12, lineHeight: 21, color: '#12283E' }}>{message}</Text>
+            {!!error && <Text style={{ color: '#A13227', marginTop: 10 }}>{error}</Text>}
+            {!!receipt && <Text style={{ color: '#08756F', marginTop: 14 }}>{receipt}</Text>}
+            {valid && eligible && !receipt && (ready && booking.updatedAt ? <>
+              <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: consent }}
+                disabled={sending} onPress={() => setConsent(!consent)} style={{ paddingVertical: 14 }}>
+                <Text style={{ color: '#12283E' }}>{consent ? '☑' : '☐'} The client agreed to receive WhatsApp booking updates.</Text>
               </TouchableOpacity>
-            );
-          })}
+              <TouchableOpacity disabled={sending || !consent} onPress={sendDirect}
+                style={{ backgroundColor: consent ? '#08756F' : '#687C88', padding: 14, borderRadius: 12 }}>
+                <Text style={{ color: '#fff', textAlign: 'center', fontFamily: 'ManropeBold' }}>{sending ? 'Sending…' : 'Send directly via WhatsApp'}</Text>
+              </TouchableOpacity>
+            </> : <Text style={{ color: '#566B7D', marginTop: 12 }}>{ready === null ? 'Checking direct messaging…' : 'Direct messaging unavailable. Check the server’s WhatsApp Business setup.'}</Text>)}
+            {valid && !receipt && !sending && <TouchableOpacity onPress={openChat} style={{ backgroundColor: '#08756F', padding: 14, borderRadius: 12, marginTop: 14 }}>
+              <Text style={{ color: '#fff', textAlign: 'center', fontFamily: 'ManropeBold' }}>Open WhatsApp</Text>
+            </TouchableOpacity>}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <TouchableOpacity style={{ paddingVertical: 14 }} onPress={async () => {
+                try { await Clipboard.setStringAsync(message); onClose(); }
+                catch { setError('Select the message above to copy it manually.'); }
+              }}><Text style={{ color: '#08756F' }}>Copy message</Text></TouchableOpacity>
+              <TouchableOpacity style={{ paddingVertical: 14 }} onPress={onClose}><Text style={{ color: '#566B7D' }}>Close</Text></TouchableOpacity>
+            </View>
+          </ScrollView>
         </View>
-      ))}
-
-      <View style={cal.legend}>
-        <View style={cal.legendItem}><View style={[cal.legendDot, { backgroundColor: '#2980b9' }]} /><Text style={cal.legendText}>Morning</Text></View>
-        <View style={cal.legendItem}><View style={[cal.legendDot, { backgroundColor: '#8e44ad' }]} /><Text style={cal.legendText}>Evening</Text></View>
-        <View style={cal.legendItem}><View style={[cal.legendDot, { backgroundColor: '#bdc3c7' }]} /><Text style={cal.legendText}>Cancelled</Text></View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
-// ── Year Overview ──────────────────────────────────────────────────────────────
-function YearOverview({
-  year, bookings, onPrevYear, onNextYear, onSelectMonth,
-}: {
-  year: number; bookings: Booking[];
-  onPrevYear: () => void; onNextYear: () => void;
-  onSelectMonth: (month: number) => void;
-}) {
-  return (
-    <View style={yov.container}>
-      {/* Year selector */}
-      <View style={yov.header}>
-        <TouchableOpacity onPress={onPrevYear} style={yov.navBtn}>
-          <Text style={yov.navTxt}>{'<'}</Text>
-        </TouchableOpacity>
-        <Text style={yov.yearTitle}>{year}  —  Year Overview</Text>
-        <TouchableOpacity onPress={onNextYear} style={yov.navBtn}>
-          <Text style={yov.navTxt}>{'>'}</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* 3 × 4 month grid */}
-      <View style={yov.grid}>
-        {MONTH_NAMES.map((mName, mIdx) => {
-          const mb        = bookings.filter(b => {
-            const d = new Date(b.date);
-            return d.getFullYear() === year && d.getMonth() === mIdx;
-          });
-          const total     = mb.length;
-          const morning   = mb.filter(b => b.slot === 'morning' && b.status !== 'cancelled').length;
-          const evening   = mb.filter(b => b.slot === 'evening' && b.status !== 'cancelled').length;
-          const cancelled = mb.filter(b => b.status === 'cancelled').length;
-          const revenue   = mb.filter(b => b.status !== 'cancelled').reduce((s, b) => s + totalCost(b), 0);
-
-          return (
-            <TouchableOpacity
-              key={mIdx}
-              style={[yov.card, total > 0 && yov.cardActive]}
-              onPress={() => onSelectMonth(mIdx)}
-              activeOpacity={0.75}
-            >
-              <Text style={[yov.mName, total > 0 && yov.mNameActive]}>{mName.slice(0, 3)}</Text>
-
-              {total > 0 ? (
-                <>
-                  <View style={yov.badge}>
-                    <Text style={yov.badgeTxt}>{total} booking{total > 1 ? 's' : ''}</Text>
-                  </View>
-                  <View style={yov.slotRow}>
-                    {morning > 0 && (
-                      <View style={[yov.slotChip, { backgroundColor: '#2980b922' }]}>
-                        <Text style={[yov.slotTxt, { color: '#2980b9' }]}>🌅 {morning}</Text>
-                      </View>
-                    )}
-                    {evening > 0 && (
-                      <View style={[yov.slotChip, { backgroundColor: '#8e44ad22' }]}>
-                        <Text style={[yov.slotTxt, { color: '#8e44ad' }]}>🌆 {evening}</Text>
-                      </View>
-                    )}
-                    {cancelled > 0 && (
-                      <View style={[yov.slotChip, { backgroundColor: '#e74c3c18' }]}>
-                        <Text style={[yov.slotTxt, { color: '#e74c3c' }]}>✕ {cancelled}</Text>
-                      </View>
-                    )}
-                  </View>
-                  {revenue > 0 && (
-                    <Text style={yov.revenue}>{fmtMoney(revenue)}</Text>
-                  )}
-                </>
-              ) : (
-                <Text style={yov.empty}>No bookings</Text>
-              )}
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-// ── Booking Card ───────────────────────────────────────────────────────────────
-function BookingCard({ booking, onPress }: { booking: Booking; onPress: () => void }) {
+function BookingCard({ booking, onPress, onShare }: { booking: Booking; onPress: () => void; onShare: () => void }) {
   const ec      = elecCharge(booking);
   const tc      = totalCost(booking);
   const profit  = netEarned(booking);
@@ -407,11 +336,6 @@ function BookingCard({ booking, onPress }: { booking: Booking; onPress: () => vo
     Clipboard.setStringAsync(booking.phone);
     setPhoneCopied(true);
     setTimeout(() => setPhoneCopied(false), 2000);
-  }
-  function openWhatsApp() {
-    Linking.openURL(`https://wa.me/91${booking.phone}`).catch(() =>
-      Alert.alert('Error', 'Could not open WhatsApp.')
-    );
   }
   function callPhone() {
     Linking.openURL(`tel:${booking.phone}`).catch(() =>
@@ -447,7 +371,7 @@ function BookingCard({ booking, onPress }: { booking: Booking; onPress: () => vo
             <TouchableOpacity style={card.actionBtn} onPress={copyPhone}>
               <Text style={card.actionIcon}>{phoneCopied ? '✓' : '📋'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[card.actionBtn, { backgroundColor: '#E8F8EF' }]} onPress={openWhatsApp}>
+            <TouchableOpacity accessibilityLabel="Share booking on WhatsApp" style={[card.actionBtn, { backgroundColor: '#E8F8EF' }]} onPress={onShare}>
               <Text style={card.actionIcon}>💬</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[card.actionBtn, { backgroundColor: '#F1F5F7' }]} onPress={callPhone}>
@@ -1308,7 +1232,10 @@ function BookingDetailModal({
   async function linkDecor(decor: DecorDoc) {
     setLinkingDecor(true);
     try {
-      await decorsApi.update(decor._id, { bookingId: booking.id });
+      await decorsApi.update(decor._id, {
+        bookingId: booking.id, venue: booking.venue, slot: booking.slot,
+        eventDate: decor.eventDate || booking.date,
+      });
       const decorCost = decor.quotedAmount > 0 ? decor.quotedAmount : undefined;
       const updated = { ...booking, decorCost };
       setBooking(updated);
@@ -1724,6 +1651,14 @@ function BookingDetailModal({
             {/* ── Booking Details Card ── */}
             <View style={det.sectionCard}>
               <Text style={det.sectionTitle}>Booking Details</Text>
+              <TouchableOpacity style={det.decorPageBtn} onPress={() => {
+                onClose();
+                router.navigate({ pathname: '/(tabs)/accounts', params: {
+                  action: 'bookingActivity', accountBooking: booking.id,
+                } });
+              }}>
+                <Text style={{ color: '#08756F', fontFamily: 'ManropeBold' }}>View in Accounts →</Text>
+              </TouchableOpacity>
               <View style={det.detRow}><Text style={det.detLabel}>Client</Text><Text style={det.detVal}>{booking.client}</Text></View>
               <View style={det.detRow}><Text style={det.detLabel}>Phone</Text><Text style={det.detVal}>{booking.phone}</Text></View>
               <View style={det.divider} />
@@ -2609,8 +2544,10 @@ function AddBookingModal({ onClose, onSave }: { onClose: () => void; onSave: (b:
     if (!form.guestCount || isNaN(Number(form.guestCount))) return Alert.alert('Required', 'Enter a valid guest count.');
     if (!form.amount || isNaN(Number(form.amount))) return Alert.alert('Required', 'Enter a valid total cost.');
     if (payAmount && isNaN(Number(payAmount))) return Alert.alert('Invalid', 'Enter a valid advance amount.');
+    if (Number(payAmount) > 0 && !isValidDate(payDate)) return Alert.alert('Invalid', 'Enter a valid advance payment date.');
 
     const payments: Payment[] = payAmount && Number(payAmount) > 0 ? [{
+      isAdvance: true,
       id: '',
       amount: Number(payAmount),
       mode: payMode,
@@ -2750,21 +2687,25 @@ export default function BookingsScreen() {
   const [selectedStatus, setSelectedStatus] = useState<BookingStatus | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [shareBooking, setShareBooking] = useState<Booking | null>(null);
   const [overviewYear, setOverviewYear] = useState(today.getFullYear());
   const scrollRef = useRef<ScrollView>(null);
 
-  const loadBookings = useCallback(async () => {
+  const loadBookings = useCallback(async (current: () => boolean = () => true) => {
     try {
       const data = await bookingsApi.getAll();
-      setBookings(data.map(normalizeBooking));
+      if (!current()) return;
+      const rows = data.map(normalizeBooking);
+      setBookings(rows);
+      setSelectedBooking(prev => prev ? rows.find(row => row.id === prev.id) ?? null : null);
     } catch (e: any) {
-      Alert.alert('Error', 'Could not load bookings: ' + e.message);
+      if (current()) Alert.alert('Error', 'Could not load bookings: ' + e.message);
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, []);
 
-  useFocusEffect(useCallback(() => { loadBookings(); }, [loadBookings]));
+  useLiveLoad("bookings decors", loadBookings);
 
   // Deep-link from Accounts → Yearly Overview: open a specific booking by id
   useEffect(() => {
@@ -2791,7 +2732,9 @@ export default function BookingsScreen() {
   async function handleAddBooking(b: Omit<Booking, 'id'>) {
     const payload = toBookingPayload({ ...b, id: '' });
     const data = await bookingsApi.create(payload as any);
-    setBookings(prev => [...prev, normalizeBooking(data)]);
+    const saved = normalizeBooking(data);
+    setBookings(prev => [...prev, saved]);
+    if (saved.status !== 'cancelled') setShareBooking(saved);
   }
 
   async function handleUpdateBooking(updated: Booking, field?: 'comments'): Promise<void> {
@@ -2860,7 +2803,7 @@ export default function BookingsScreen() {
           onPrev={prevMonth} onNext={nextMonth}
         />
 
-        <YearOverview
+        <YearOverview amount={totalCost}
           year={overviewYear}
           bookings={bookings}
           onPrevYear={() => setOverviewYear(y => y - 1)}
@@ -2959,7 +2902,7 @@ export default function BookingsScreen() {
           </Text>
         ) : (
           filtered.map(b => (
-            <BookingCard key={b.id} booking={b} onPress={() => setSelectedBooking(b)} />
+            <BookingCard key={b.id} booking={b} onPress={() => setSelectedBooking(b)} onShare={() => setShareBooking(b)} />
           ))
         )}
 
@@ -2982,6 +2925,7 @@ export default function BookingsScreen() {
       {showAddModal ? (
         <AddBookingModal onClose={() => setShowAddModal(false)} onSave={handleAddBooking} />
       ) : null}
+      {shareBooking && !showAddModal && <WhatsAppPreview booking={shareBooking} onClose={() => setShareBooking(null)} />}
     </View>
   );
 }
@@ -3012,48 +2956,6 @@ const styles = StyleSheet.create({
   empty:          { textAlign: 'center', color: '#607487', marginTop: 48, fontSize: 15, fontFamily: 'ManropeSemiBold' },
   fab:            { position: 'absolute', bottom: 28, right: 24, width: 60, height: 60, borderRadius: 30, backgroundColor: '#08756F', alignItems: 'center', justifyContent: 'center', elevation: 6, shadowColor: '#102B43', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.45, shadowRadius: 12 },
   fabIcon:        { fontSize: 30, color: '#fff', lineHeight: 34 },
-});
-
-const cal = StyleSheet.create({
-  container:      { backgroundColor: '#FFFFFF', margin: 16, borderRadius: 20, padding: 14, elevation: 2, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 10 },
-  header:         { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  navBtn:         { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(8,117,111,0.1)', alignItems: 'center', justifyContent: 'center' },
-  navText:        { fontSize: 18, color: '#08756F', fontFamily: 'ManropeBold' },
-  monthTitle:     { fontSize: 17, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.2 },
-  row:            { flexDirection: 'row' },
-  dayName:        { flex: 1, textAlign: 'center', fontSize: 10, fontFamily: 'ManropeBold', color: '#607487', paddingVertical: 4 },
-  cell:           { flex: 1, alignItems: 'stretch', paddingVertical: 4, paddingHorizontal: 1, minHeight: 62 },
-  selectedCell:   { backgroundColor: 'rgba(8,117,111,0.1)', borderRadius: 10 },
-  todayCell:      { borderWidth: 1.5, borderColor: '#08756F', borderRadius: 10 },
-  dayNum:         { fontSize: 11, color: '#12283E', fontFamily: 'ManropeSemiBold', textAlign: 'center', marginBottom: 2 },
-  selectedDayNum: { color: '#08756F', fontFamily: 'ManropeExtraBold' },
-  todayDayNum:    { color: '#08756F', fontFamily: 'ManropeExtraBold' },
-  bookingBar:     { borderRadius: 3, paddingHorizontal: 3, paddingVertical: 2, marginBottom: 2 },
-  bookingBarTxt:  { fontSize: 8, color: '#fff', fontFamily: 'ManropeBold' },
-  legend:         { flexDirection: 'row', justifyContent: 'center', gap: 16, marginTop: 10 },
-  legendItem:     { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  legendDot:      { width: 8, height: 8, borderRadius: 4 },
-  legendText:     { fontSize: 10, color: '#566B7D', fontFamily: 'ManropeSemiBold' },
-});
-
-const yov = StyleSheet.create({
-  container: { backgroundColor: '#FFFFFF', marginHorizontal: 16, marginBottom: 16, borderRadius: 20, padding: 16, elevation: 2, borderWidth: 1, borderColor: '#DDE6EC', shadowColor: '#102B43', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 10 },
-  header:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  navBtn:    { width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(8,117,111,0.1)', alignItems: 'center', justifyContent: 'center' },
-  navTxt:    { fontSize: 16, color: '#08756F', fontFamily: 'ManropeExtraBold' },
-  yearTitle: { fontSize: 15, fontFamily: 'ManropeExtraBold', color: '#12283E', letterSpacing: -0.2 },
-  grid:      { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
-  card:      { width: '31%', backgroundColor: '#F6F9FB', borderRadius: 14, padding: 10, alignItems: 'center', minHeight: 88, justifyContent: 'center' },
-  cardActive:{ backgroundColor: 'rgba(8,117,111,0.08)', borderWidth: 1.5, borderColor: 'rgba(8,117,111,0.25)' },
-  mName:     { fontSize: 13, fontFamily: 'ManropeBold', color: '#607487', marginBottom: 6 },
-  mNameActive:{ color: '#08756F' },
-  badge:     { backgroundColor: '#08756F', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 6 },
-  badgeTxt:  { fontSize: 10, color: '#fff', fontFamily: 'ManropeExtraBold' },
-  slotRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: 4, justifyContent: 'center', marginBottom: 5 },
-  slotChip:  { borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2 },
-  slotTxt:   { fontSize: 9, fontFamily: 'ManropeBold' },
-  revenue:   { fontSize: 10, fontFamily: 'ManropeBold', color: '#27ae60' },
-  empty:     { fontSize: 10, color: '#C5C0E0', fontFamily: 'ManropeSemiBold', marginTop: 4 },
 });
 
 const card = StyleSheet.create({
